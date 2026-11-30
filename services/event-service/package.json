@@ -1,0 +1,27 @@
+{
+  "name": "@group2/event-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/main/api.ts",
+    "dev:worker": "tsx watch src/main/worker.ts",
+    "start": "node dist/main/api.js",
+    "start:worker": "node dist/main/worker.js",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@group2/contracts": "*",
+    "express": "^5.1.0",
+    "pino": "^9.7.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "pino-pretty": "^13.0.0"
+  }
+}

@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Blocking checks: format, typecheck, build, tests + coverage thresholds.
+  # Lint is run too, but ESLint boundary rules are warnings and do not fail the job.
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:coverage
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: '**/coverage/'
+          if-no-files-found: ignore
+      - name: Coverage summary
+        if: always()
+        run: |
+          node -e '
+          const fs = require("fs");
+          const path = require("path");
+          const out = ["## Coverage", "", "| Workspace | Lines | Branches | Functions | Statements |", "|---|---|---|---|---|"];
+          for (const root of ["packages", "services"]) {
+            if (!fs.existsSync(root)) continue;
+            for (const d of fs.readdirSync(root)) {
+              const dir = path.join(root, d);
+              const f = path.join(dir, "coverage", "coverage-summary.json");
+              if (!fs.existsSync(f)) continue;
+              const t = JSON.parse(fs.readFileSync(f, "utf8")).total;
+              out.push(`| ${dir} | ${t.lines.pct}% | ${t.branches.pct}% | ${t.functions.pct}% | ${t.statements.pct}% |`);
+            }
+          }
+          const m = "mocks/coverage/coverage-summary.json";
+          if (fs.existsSync(m)) {
+            const t = JSON.parse(fs.readFileSync(m, "utf8")).total;
+            out.push(`| mocks | ${t.lines.pct}% | ${t.branches.pct}% | ${t.functions.pct}% | ${t.statements.pct}% |`);
+          }
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
+          '
+
+  # Every services/* folder with a Dockerfile is built automatically.
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.find.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          services=$(ls -d services/*/Dockerfile | cut -d/ -f2 | jq -R . | jq -sc .)
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+
+  docker-build:
+    needs: [quality, discover]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.discover.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}

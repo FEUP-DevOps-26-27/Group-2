@@ -1,0 +1,110 @@
+# Local and demo runs. Deployment beyond local is an open question (Q8).
+# Variables come from .env (see .env.example); the defaults below work without one.
+# Personal additions go in docker-compose.override.yml (git-ignored).
+
+services:
+  promoter-api:
+    build:
+      context: .
+      dockerfile: services/promoter-service/Dockerfile
+    ports:
+      - '${PROMOTER_PORT:-3001}:3001'
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PORT: 3001
+      DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
+    depends_on:
+      promoter-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3001/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  promoter-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${PROMOTER_DB_NAME:-promoter}
+    volumes:
+      - promoter-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${PROMOTER_DB_NAME:-promoter}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  event-api:
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+    image: group2-event-service
+    command: ['node', 'dist/main/api.js']
+    ports:
+      - '${EVENT_PORT:-3002}:3002'
+    environment: &event-env
+      NODE_ENV: ${NODE_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PORT: 3002
+      DATABASE_URL: ${EVENT_DATABASE_URL:-postgresql://postgres:postgres@event-db:5432/event}
+      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      PROMOTER_SERVICE_URL: ${PROMOTER_SERVICE_URL:-http://promoter-api:3001}
+    depends_on:
+      event-db:
+        condition: service_healthy
+      broker:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3002/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Same image as event-api, different entrypoint: outbox relay, Event Ends job, consumers.
+  event-worker:
+    image: group2-event-service
+    command: ['node', 'dist/main/worker.js']
+    environment: *event-env
+    depends_on:
+      - event-api
+
+  event-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${EVENT_DB_NAME:-event}
+    volumes:
+      - event-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${EVENT_DB_NAME:-event}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Placeholder until Group 4 decides RabbitMQ vs Pulsar (Q1).
+  broker:
+    image: rabbitmq:4-management-alpine
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+
+volumes:
+  promoter-db-data:
+  event-db-data:

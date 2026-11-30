@@ -1,0 +1,32 @@
+name: Feature
+description: A piece of functionality from the spec or a new idea
+labels: [feature]
+body:
+  - type: input
+    id: spec
+    attributes:
+      label: Spec section
+      placeholder: 'e.g. 2.3 / 4.1'
+  - type: dropdown
+    id: service
+    attributes:
+      label: Service
+      options: [promoter-service, event-service, contracts, mocks, infra, other]
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: '- [ ] ...'
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Other issues, groups or open questions (Q1-Q9) this depends on.
