@@ -1,6 +1,8 @@
 # application/
 
-One file per spec operation (spec section 2.1). Recommended file names:
+One file per spec operation (spec section 2.1); thin. Business rules live in the `Promoter` aggregate. A command loads what it needs through the repository (e.g. the promoter that already has a tax ID), calls one aggregate method (`Promoter.register`, `promoter.updateProfile`) and saves.
+
+Recommended file names:
 
 - `commands/register-promoter.ts` (`registerPromoter`)
 - `commands/update-promoter-profile.ts` (`updatePromoterProfile`)

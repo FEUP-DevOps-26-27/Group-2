@@ -169,10 +169,14 @@ services/event-service/
 │  ├─ main/
 │  │  ├─ api.ts                 REST API entry point
 │  │  └─ worker.ts              outbox relay + "Event Ends" scheduled job + BookingCancelled consumer
-│  ├─ domain/                   pure rules, imports no framework
-│  │  ├─ event.ts               aggregate + state machine
-│  │  ├─ booking-days.ts        firstDay / lastDay in Europe/Lisbon
-│  │  └─ errors.ts
+│  ├─ domain/                   classic DDD model, imports no framework
+│  │  ├─ event.ts               Event aggregate root: one method per operation
+│  │  ├─ event-lifecycle.ts     EventLifecycle (transition table), CancellationReason
+│  │  ├─ event-details.ts       EventDetails, EventCategory, TicketLimit, MinimumAge, EventEdit
+│  │  ├─ event-schedule.ts      EventSchedule, BookingDays (firstDay / lastDay in Europe/Lisbon)
+│  │  ├─ place.ts               Venue, PlaceBooking, BookingCancellation (Group 5 data)
+│  │  ├─ domain-events.ts       EventPublished, EventPostponed, EventPlaceChanged, ...
+│  │  └─ errors.ts              DomainError subclasses (kind → HTTP status)
 │  ├─ application/
 │  │  ├─ commands/              create-event, update-event, delete-event, book-place,
 │  │  │                         publish-event, postpone-event, cancel-event, complete-event,
@@ -204,7 +208,8 @@ services/promoter-service/
 ├─ src/
 │  ├─ main/api.ts
 │  ├─ domain/
-│  │  ├─ promoter.ts            Promoter entity + NIF (tax ID) validation
+│  │  ├─ promoter.ts            Promoter aggregate root, Caller
+│  │  ├─ promoter-profile.ts    PromoterProfile, TaxId (NIF check digit), ContactEmail
 │  │  └─ errors.ts
 │  ├─ application/
 │  │  ├─ commands/              register-promoter, update-promoter-profile
@@ -223,8 +228,8 @@ services/promoter-service/
 
 | Layer | Contains | May import |
 |---|---|---|
-| `domain/` | The `Event` aggregate with its state machine and invariants (dates, `maxTickets`, category, `minAge`), the whole-day calculation, domain errors. In the Promoter service: the `Promoter` entity and NIF validation. | Nothing outside `domain/`. No Express, Prisma, broker, `fetch` or `process.env`. |
-| `application/` | One file per spec operation. A command or query loads the aggregate through a port, asks the domain to decide, calls other groups through ports, and saves. `ports.ts` declares the interfaces the application needs from the outside world. | `domain/` and, for message types, `packages/contracts`. |
+| `domain/` | Classic DDD model. The `Event` and `Promoter` aggregate roots: each business operation is a method that checks its rules **and** applies the change (`event.publish(venue, now)`), so state can only change through them. Value objects (`TaxId`, `TicketLimit`, `EventSchedule`, `BookingDays`, `PlaceBooking`, ...), the life cycle (`EventLifecycle`), domain events and domain errors. Never does I/O: data from other groups is passed in as arguments. | Nothing outside `domain/`. No Express, Prisma, broker, `fetch` or `process.env`. |
+| `application/` | One file per spec operation; thin. A command loads the aggregate through a port, fetches what it needs from other groups, calls one aggregate method, then saves the aggregate and the outbox messages in one transaction. It maps each domain event to its integration event (`packages/contracts`). `ports.ts` declares the interfaces the application needs from the outside world. | `domain/` and, for message types, `packages/contracts`. |
 | `adapters/` | Implementations of the ports (Prisma, HTTP clients, broker) and the inbound HTTP layer (routes, authentication headers, error mapping). | `application/`, `domain/`, libraries. |
 | `main/` | Composition root. Reads `config.ts`, builds the adapters, injects them into the commands and queries, starts the process. | Everything. |
 
@@ -232,15 +237,17 @@ services/promoter-service/
 
 ### Why this layout
 
-- **The domain is testable without a database.** The state machine and the Lisbon day calculation are the parts most likely to be wrong, and they run in milliseconds as plain unit tests.
+- **The domain is testable without a database.** The life cycle, the business rules and the Lisbon day calculation are the parts most likely to be wrong, and they run in milliseconds as plain unit tests.
+- **Rules cannot be bypassed.** The aggregates change their own state, so a command cannot, for example, publish an event without going through `Event.publish` and its checks. This is the rich domain model of Evans, Vernon and Richardson. It was chosen over a rules-only domain with the changes in the use cases, which was rejected because it lets a command change data without calling the rule (Fowler's "anemic domain model").
 - **Each spec operation is one file in `application/`.** Section 8 is the full map. Five people can work on five operations without touching the same file.
 - **Ports let fakes stand in for other groups.** Groups 1, 3 and 5 will not be ready when we need them. A fake `PlacesClient` in a test, or the `mocks/` container locally, replaces them without changing any command.
 - **API and worker are two processes from one image.** The API can run several replicas. Exactly one worker runs, so the Event Ends job and the outbox relay never run twice at the same time.
 
 ### Notes for the builder
 
+- **Command shape.** Every command follows the same steps: load the aggregate; check ownership (`event.assertOwnedBy(userId)`); fetch external facts (venue, tickets sold); call one aggregate method; save the aggregate and `pullDomainEvents()` (mapped to integration events) in one transaction. Multi-step operations expose their checks separately (`checkEdit`, `checkBooking`, `checkPostpone`) so they can run before Group 5 is called.
 - **Transaction boundary.** Every command that changes an event and emits a message writes both inside one Prisma `$transaction`. How the two ports (`EventRepository`, `Outbox`) share that transaction is left to the builder (see section 10).
-- **Data owned by the Event service:** an `event` table (the attributes of spec §1.3; timestamps stored in UTC), an `outbox` table, and a table of processed message ids for the idempotent consumer (section 9). The Promoter service has a single `promoter` table with a unique `taxId`.
+- **Data owned by the Event service:** an `event` table (the attributes of spec §1.3; timestamps stored in UTC; plus a `version` column for optimistic concurrency), an `outbox` table, and a table of processed message ids for the idempotent consumer (section 9). The Promoter service has a single `promoter` table with a unique `taxId` and a `version` column. The aggregates convert to and from these rows with `toSnapshot()` / `fromSnapshot()`.
 - **Authentication middleware.** It trusts `X-User-Id` (set by the Gateway) and `X-Service-Name` (set by calling services). It authenticates nothing itself; that is Group 4's job. Outgoing calls to Group 5 send `X-Service-Name: events` (§4.4).
 - **Error mapping** (`adapters/http`). Domain and port errors become problem+json responses:
 
@@ -316,8 +323,8 @@ Pattern names follow Chris Richardson, *Microservices Patterns*.
 | Database per service | `promoter-db` and `event-db` in `docker-compose.yml`; one `prisma/` folder per service. |
 | API Gateway | Group 4. Our side is `adapters/http` auth middleware, which reads `X-User-Id`. |
 | Remote procedure invocation (REST) | `adapters/http` (inbound) and `adapters/clients` (outbound to Groups 1, 3, 5 and the Promoter service). |
-| Domain event | Schemas in `packages/contracts`; created by the commands in `application/commands`. |
-| Aggregate | `domain/event.ts`. `Event` is the aggregate root (spec §1.3). |
+| Domain event | Recorded by the `Event` aggregate (`domain/domain-events.ts`) when its state changes; the commands map each one to its integration event (schemas in `packages/contracts`) and write it to the outbox. |
+| Aggregate | `domain/event.ts` (`Event`, aggregate root of spec §1.3) and `domain/promoter.ts` (`Promoter`). Each business operation is a method of the aggregate. |
 | Transactional outbox | `adapters/db` outbox table, written in the same `$transaction` as the event. |
 | Polling publisher | The relay in `main/worker.ts` + `adapters/messaging` publisher. |
 | Compensating action | `application/commands/book-place.ts`: deletes the first booking if the save fails. Not used after a Rebooking. |
@@ -329,7 +336,10 @@ Pattern names follow Chris Richardson, *Microservices Patterns*.
 | Hexagonal architecture (ports and adapters) | `application/ports.ts` and `adapters/*` in each service. |
 | Repository | `EventRepository` and `PromoterRepository` ports; Prisma implementations in `adapters/db`. |
 | Command/query split per operation | `application/commands/*` and `application/queries/*`. This is a code-level split. Both sides use the same database; it is not CQRS with a separate read model. |
-| State pattern | `domain/event.ts`: the lifecycle of spec §1.2. Each operation is allowed or rejected according to the current state. |
+| Value object | `TaxId`, `ContactEmail`, `EventDetails`, `TicketLimit`, `EventSchedule`, `BookingDays`, `PlaceBooking`, `Venue`, ...: immutable, compared by value, validated on creation. |
+| State machine (transition table) | `domain/event-lifecycle.ts`: the life cycle of spec §1.2 as a table of allowed operations and next states, used inside the aggregate. A full State pattern (one class per state) was tried and dropped: the states carry no behaviour of their own. |
+| Optimistic concurrency (optimistic offline lock) | `version` on both aggregates; the repository saves only if the stored version still matches, so two concurrent edits cannot overwrite each other. |
+| Anti-corruption layer | `adapters/clients/*`: Group 1, 3 and 5 responses are translated into our value objects (e.g. Group 5's venue JSON → `Venue`), so their models do not leak into the domain. |
 
 **Gaps to add (not in the spec; needed for the system to behave as the spec promises)**
 
@@ -369,7 +379,7 @@ Pattern names follow Chris Richardson, *Microservices Patterns*.
 - Timeout values and circuit-breaker thresholds per client, and the library used for the breaker.
 - The library that generates OpenAPI from Zod.
 - The exact Prisma schema: column types, indexes for `findEvents` (status, category, city, dates) and for `getReviewEligibility` (promoter, place, status).
-- How the Lisbon dates are computed in `booking-days.ts` (it must be correct across daylight-saving changes).
+- ~~How the Lisbon dates are computed~~ Done: `BookingDays` in `domain/event-schedule.ts` uses `Intl` with the `Europe/Lisbon` time zone; unit tests cover both daylight-saving changes.
 - Response bodies not fixed by the spec: the page envelope of `findEvents`, the body of `getReviewEligibility`, the body of `getEventRating`.
 - Exchange type, queue name and acknowledgement policy for consuming `BookingCancelled`.
 - Shape of the mocks (one process or three) and how they simulate failures.

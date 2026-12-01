@@ -1,6 +1,19 @@
 # application
 
-Use cases. Orchestrate domain objects through ports; know nothing about HTTP, SQL or the broker.
+Use cases. Thin: orchestrate the domain through ports; know nothing about HTTP, SQL or the broker.
+
+Every command has the same shape (business rules live in the `Event` aggregate, not here):
+
+```ts
+const event = await events.get(eventId); // EventRepository
+event.assertOwnedBy(userId);
+const venue = await places.getVenue(placeId); // Group 5, via the anti-corruption layer
+event.publish(venue, clock.now()); // rule + change + domain event
+await uow.transaction(async (tx) => {
+  await tx.events.save(event); // optimistic concurrency on `version`
+  await tx.outbox.addAll(event.pullDomainEvents().map(toIntegrationEvent));
+});
+```
 
 ## Layout (recommended)
 
