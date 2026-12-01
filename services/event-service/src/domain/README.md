@@ -1,11 +1,15 @@
 # domain
 
-Pure business rules. Imports nothing outside this folder (no Express, Prisma, fetch, pino).
+Classic DDD model, grouped by meaning. Imports nothing outside this folder (no Express, Prisma, fetch, pino) and never does I/O.
 
-Recommended contents:
+| File                 | Classes                                                                                                                                                                                                                                                   | Spec             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `event.ts`           | `Event`, the aggregate root. One method per operation (`publish`, `cancel`, `postpone`, `changeDetails`, `bookPlace`, `complete`, `handleBookingCancelled`) that checks the rules and applies the change; `EventSnapshot` is its row in the `event` table | §1.3, §2.3, §4.2 |
+| `event-lifecycle.ts` | `EventLifecycle` (transition table DRAFT → PUBLISHED → CANCELLED / COMPLETED), `CancellationReason`                                                                                                                                                       | §1.2             |
+| `event-details.ts`   | What the event is: `EventDetails`, `EventCategory`, `TicketLimit`, `MinimumAge`, `EventEdit`                                                                                                                                                              | §1.3, FR2        |
+| `event-schedule.ts`  | When it happens: `EventSchedule`, `BookingDays` (whole days in Europe/Lisbon)                                                                                                                                                                             | §1.3             |
+| `place.ts`           | Where it happens (Group 5): `Venue`, `PlaceBooking`, `BookingCancellation`                                                                                                                                                                                | §1.3, §4.2       |
+| `domain-events.ts`   | `EventPublished`, `EventPostponed`, `EventPlaceChanged`, `EventCancelled`, `EventCompleted`                                                                                                                                                               | §4.2             |
+| `errors.ts`          | `DomainError` subclasses; `kind` maps to the HTTP status in `adapters/http`                                                                                                                                                                               | design doc §7    |
 
-- The `Event` aggregate and its state machine: DRAFT -> PUBLISHED -> COMPLETED | CANCELLED (spec 1.2).
-- Booking-days: whole days in the Europe/Lisbon time zone (spec 1.3).
-- Domain errors (e.g. invalid transition, validation), mapped to HTTP problems in `adapters/http`.
-
-Structure is a recommendation, not enforced.
+Data from other groups (venue capacity, tickets sold, booking ids) is fetched by the use case and passed in. The use case then saves the event and `pullDomainEvents()` (mapped to integration events) in one transaction.
