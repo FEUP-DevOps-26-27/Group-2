@@ -13,6 +13,10 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
+    "build:packages": "npm run build -w @group2/contracts",
+    "pretypecheck": "npm run build:packages",
+    "pretest": "npm run build:packages",
+    "pretest:coverage": "npm run build:packages",
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
