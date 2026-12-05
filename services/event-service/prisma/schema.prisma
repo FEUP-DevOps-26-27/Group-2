@@ -56,15 +56,17 @@ model Event {
 /// Messages waiting to be published. Written in the same transaction as the event change.
 model OutboxMessage {
   /// The message's messageId.
-  id          String    @id @db.Uuid
-  type        String
-  routingKey  String    @map("routing_key")
+  id            String    @id @db.Uuid
+  type          String
+  routingKey    String    @map("routing_key")
   /// Full message: header + payload.
-  payload     Json
-  occurredAt  DateTime  @map("occurred_at") @db.Timestamptz(3)
-  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
-  attempts    Int       @default(0)
-  lastError   String?   @map("last_error")
+  payload       Json
+  occurredAt    DateTime  @map("occurred_at") @db.Timestamptz(3)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+  /// Backoff: the relay skips the row until this instant.
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
 
   @@index([publishedAt, occurredAt])
   @@map("outbox")
