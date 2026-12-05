@@ -25,12 +25,14 @@
     "@prisma/adapter-pg": "~7.10.1",
     "@prisma/client": "~7.10.1",
     "express": "^5.1.0",
+    "opossum": "^10.0.0",
     "pino": "^9.7.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.2",
     "@types/express": "^5.0.0",
+    "@types/opossum": "^8.1.9",
     "pino-pretty": "^13.0.0",
     "prisma": "~7.10.1"
   }
