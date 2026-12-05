@@ -14,7 +14,7 @@ import {
 const header = (type: string) => ({
   messageId: '3f2b8c1e-5d4a-4b6e-9a1c-7e2d9f0a1b2c',
   type,
-  occurredAt: '2026-12-05T10:00:00Z',
+  occuredAt: '2026-12-05T10:00:00Z',
   schemaVersion: 1,
 });
 const t1 = '2027-01-10T20:00:00Z';
