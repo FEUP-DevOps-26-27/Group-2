@@ -9,7 +9,7 @@ error mapping); the operations are being added one issue at a time.
 One image, two processes:
 
 - API: `node dist/main/api.js` (default CMD), port `PORT` (default 3002).
-- Worker: `node dist/main/worker.js` (compose overrides the command). Will run the outbox relay, the "Event Ends"
+- Worker: `node dist/main/worker.js` (compose overrides the command). Runs the outbox relay, the "Event Ends"
   scheduled job and the BookingCancelled consumer. Run exactly one replica.
 
 ## Run
@@ -38,8 +38,30 @@ Docker (repo root as context): `docker build -f services/event-service/Dockerfil
 | PORT                                                                   | 3002        |                                    |
 | LOG_LEVEL                                                              | info        | pino level                         |
 | DATABASE_URL                                                           | none        | required                           |
-| BROKER_URL                                                             | unset       | required once the adapter exists   |
+| BROKER_URL                                                             | none        | required (AMQP URL of RabbitMQ)    |
 | PROMOTER_SERVICE_URL, PLACES_API_URL, TICKETS_API_URL, REVIEWS_API_URL | none        | required (Compose points at mocks) |
+
+## The worker
+
+`src/main/worker.ts` is its composition root. It starts, in this order: the BookingCancelled consumer
+(`register()`), the broker connection (`connection.start()`, which connects in the background), then two
+`IntervalJob`s.
+
+| Job          | Every | What it does                                                                                       |
+| ------------ | ----- | -------------------------------------------------------------------------------------------------- |
+| outbox-relay | 1 s   | `OutboxRelay.relayOnce()`: publishes pending outbox rows to the `events` exchange, marks them sent |
+| event-ends   | 60 s  | `CompleteEndedEvents.run(now)`: completes published events whose end date has passed               |
+
+The consumer reads `BookingCancelled` from the `places` exchange and cancels the event. It is idempotent
+(`processed_message`), dead-letters invalid messages and retries a failing handler once; see
+[ADR 0008](../../docs/adr/0008-idempotent-consumer-and-dead-letter-queue.md). Exchanges, queues, intervals and
+backoff are constants in `adapters/messaging/`, not env vars.
+
+If the broker is down the worker keeps running: the relay leaves rows unpublished and records the attempts, the
+connection retries with backoff, and everything resumes by itself on reconnect. The worker also serves
+`/health/live` and `/health/ready` on `PORT` (ready needs the database and the broker). Dead-lettered messages sit in
+the dead-letter queue (see `adapters/messaging/topology.ts`) until someone inspects them, for example in the
+RabbitMQ management UI at http://localhost:15672 (guest/guest).
 
 ## Layout
 

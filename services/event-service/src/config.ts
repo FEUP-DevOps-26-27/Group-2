@@ -6,8 +6,7 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   DATABASE_URL: z.string().min(1),
-  // Optional for now: make it required when the adapter that uses it exists.
-  BROKER_URL: z.string().min(1).optional(),
+  BROKER_URL: z.string().min(1),
   // The other services. Timeouts and breaker settings are constants in adapters/clients/.
   PROMOTER_SERVICE_URL: z.url(),
   PLACES_API_URL: z.url(),

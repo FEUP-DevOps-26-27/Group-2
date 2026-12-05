@@ -87,7 +87,21 @@ services:
     command: ['node', 'dist/main/worker.js']
     environment: *event-env
     depends_on:
-      - event-api
+      event-migrate:
+        condition: service_completed_successfully
+      broker:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3002/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # Applies the Prisma migrations, then exits. event-api starts only after it succeeds.
   event-migrate:
@@ -120,6 +134,11 @@ services:
     build:
       context: .
       dockerfile: mocks/Dockerfile
+    environment:
+      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+    depends_on:
+      broker:
+        condition: service_healthy
     ports:
       - '${MOCKS_PORT:-4000}:4000'
     healthcheck:
@@ -137,6 +156,11 @@ services:
   # Placeholder until Group 4 decides RabbitMQ vs Pulsar (Q1).
   broker:
     image: rabbitmq:4-management-alpine
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
     ports:
       - '5672:5672'
       - '15672:15672'

@@ -29,7 +29,7 @@ message schemas (and validated against them) before they are stored.
 - Positive: no message is lost and none is sent for a change that was rolled back; the broker can be down
   without failing requests.
 - Negative: delivery is at-least-once (the relay can publish and die before marking the row), so consumers must
-  be idempotent; messages arrive with the relay's delay.
+  be idempotent; messages arrive with the relay's delay. The relay is `adapters/messaging/outbox-relay.ts`.
 
 ## References
 

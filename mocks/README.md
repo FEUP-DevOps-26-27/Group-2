@@ -48,6 +48,25 @@ removes the booking and publishes a real `BookingCancelled` message on the `plac
 `amqp://guest:guest@rabbitmq:5672`); without it the endpoint answers 503 `broker-not-configured` and keeps the booking.
 Answers 202 with the published message, 404 for an unknown booking.
 
+With `docker compose up` (the broker URL is already set for `mocks` and the worker), cancel an event through its
+booking and watch it happen:
+
+```bash
+# 1. Book a venue for an event through the event service (see its README), or directly in the mock:
+curl -X POST localhost:4000/places/bookings -H 'content-type: application/json'   -d '{"venueId":"11111111-1111-4111-8111-111111111111","eventId":"<eventId>","firstDay":"2027-01-10","lastDay":"2027-01-10"}'
+# -> {"bookingId":"<bookingId>", ...}
+
+# 2. Group 5 cancels that booking:
+curl -X POST localhost:4000/places/__mock/bookings/<bookingId>/cancel   -H 'content-type: application/json' -d '{"reason":"venue closed"}'
+
+# 3. The worker consumes BookingCancelled, cancels the event, and the relay publishes EventCancelled on the
+#    `events` exchange. Check the worker log and the RabbitMQ UI (http://localhost:15672, guest/guest):
+docker compose logs event-worker
+```
+
+Send the same cancel twice (re-create the booking first) and the event still changes once: the consumer is
+idempotent.
+
 ## Fault injection (circuit-breaker demo)
 
 `PUT /__mock/faults/{places|tickets|reviews}` with `{ "mode": "ok" | "fail" | "slow", "delayMs": 5000 }`.

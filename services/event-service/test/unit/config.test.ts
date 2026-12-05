@@ -10,7 +10,8 @@ describe('loadConfig', () => {
     TICKETS_API_URL: 'http://mocks:4000/tickets',
     REVIEWS_API_URL: 'http://mocks:4000/reviews',
   };
-  const valid = { DATABASE_URL, ...urls };
+  const BROKER_URL = 'amqp://guest:guest@localhost:5672';
+  const valid = { DATABASE_URL, BROKER_URL, ...urls };
 
   it('applies defaults', () => {
     const config = loadConfig(valid);
@@ -40,7 +41,11 @@ describe('loadConfig', () => {
   });
 
   it('requires DATABASE_URL', () => {
-    expect(() => loadConfig(urls)).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ BROKER_URL, ...urls })).toThrow(/DATABASE_URL/);
+  });
+
+  it('requires BROKER_URL', () => {
+    expect(() => loadConfig({ DATABASE_URL, ...urls })).toThrow(/BROKER_URL/);
   });
 
   it('throws a clear error listing invalid vars', () => {
