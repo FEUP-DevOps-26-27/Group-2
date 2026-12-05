@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { messageHeaderSchema } from '../header.js';
 
-// The spec (§4.2) fixes the field names. Types are our reading of it (ids as strings, dates as
-// ISO 8601, Group 5's conventions per spec §4.4). TO CONFIRM with consumers (Groups 1, 3, 5).
+// Who owns each contract: for the messages we publish we are upstream, so our spec (§4.2) is the
+// contract and consumers (Groups 1, 3, 5) adapt to it. For BookingCancelled we are downstream of
+// Group 5 and follow their spec. Ids are strings and dates ISO 8601 (Group 5's conventions, §4.4).
 
 /** Ids are non-empty strings: ours are UUIDs, other groups' formats are not verified yet. */
 export const id = z.string().min(1);
