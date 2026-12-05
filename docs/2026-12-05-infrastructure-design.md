@@ -106,7 +106,7 @@ Four PRs, in this order. PR 1 is the priority. PRs 2–4 can merge in any order 
 - Integration tests run against a real PostgreSQL started by **Testcontainers** (`@testcontainers/postgresql`), with migrations applied once per test file. Docker is available on GitHub's Ubuntu runners, so CI needs no change beyond longer timeouts. Repository tests cover: round-trip save/load, `taxId` uniqueness, version conflict, outbox rows written in the same transaction (and rolled back with it).
 - Unit tests for `auth`, `validate` and the error mapping, with supertest.
 
-**ADRs added by PR 1**: the `docs/adr/` folder, a template, and the backfilled decisions (§6).
+**ADRs added by PR 1**: the `docs/adr/` folder, a template, and the six ADRs of §6.
 
 ### PR 2: outbound HTTP clients and mocks (resilience pattern 1)
 
@@ -154,18 +154,15 @@ Four PRs, in this order. PR 1 is the priority. PRs 2–4 can merge in any order 
 ## 6. Architecture decision records (`docs/adr/`)
 
 - Format: short MADR-style files, `NNNN-kebab-title.md`, with Status, Context, Decision, Alternatives considered, Consequences. Plus a `README.md` index and a `0000-template.md`.
-- Backfilled in PR 1, from decisions already taken (sources: the 11-28 design and team decisions):
-  1. Microservices with a database per service
-  2. Monorepo with npm workspaces and a shared contracts package
-  3. Hexagonal layers (domain / application / adapters / main)
-  4. Classic DDD rich aggregates over a rules-only domain
-  5. One file per command and query
-  6. Prisma on PostgreSQL
-  7. Zod as the single source of validation, types and OpenAPI
-  8. API and worker as two processes from one image; one worker replica
-  9. Trusting the Gateway's `X-User-Id` / `X-Service-Name` (security model)
-  10. RFC 9457 problem+json for errors
-- Added by the PR that takes the decision: unit of work for the outbox transaction (PR 1); optimistic concurrency with `version` (PR 1); Testcontainers for integration tests (PR 1); timeout + circuit breaker with opossum (PR 2); RabbitMQ with amqplib and publisher confirms (PR 3); transactional outbox relay with `SKIP LOCKED` polling (PR 3); idempotent consumer (PR 3); Prometheus metrics (PR 4); OpenAPI generated from Zod (PR 4).
+- **Only decisions worth recording get an ADR** (user decision): a real choice between alternatives, with lasting consequences, that is hard to reverse or that the report must justify. Things fixed by the course or the spec, library picks and conventions do not get one.
+- Backfilled in PR 1:
+  1. Monorepo with npm workspaces and a shared contracts package (polyrepo considered, §4 of the 11-28 design)
+  2. Classic DDD rich aggregates in hexagonal layers (a rules-only domain was tried and rejected)
+  3. API and worker as two processes from one image, with exactly one worker
+  4. Security model: trusting the Gateway's identity headers, with per-route caller rules
+  5. Transactional outbox, written through a unit of work (PR 3 extends it with the relay)
+  6. Optimistic concurrency with a `version` column
+- Added later by the PR that takes the decision: timeout + circuit breaker on outbound calls (PR 2); idempotent consumer (PR 3).
 - `docs/README.md` links the ADR index.
 
 ## 7. Decided by the user vs. by the designer

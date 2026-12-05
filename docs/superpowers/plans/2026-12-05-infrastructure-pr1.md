@@ -52,7 +52,7 @@ services/event-service/
   (same shape) + src/application/integration-events.ts
   src/adapters/db/prisma-event-repository.ts, prisma-outbox.ts,
                   prisma-processed-messages.ts, prisma-unit-of-work.ts
-docs/adr/README.md, 0000-template.md, 0001…0013-*.md
+docs/adr/README.md, 0000-template.md, 0001…0006-*.md
 ```
 
 ---
@@ -357,16 +357,16 @@ Same as Tasks 4 and 5, applied to `services/event-service` (copy the decisions; 
 
 **Files:**
 - Create: `docs/adr/README.md` (index table: number, title, status, date), `docs/adr/0000-template.md`
-- Create: `docs/adr/0001-microservices-database-per-service.md` … `0010-problem-json-errors.md` (the 10 backfilled decisions of design §6, in that order), `0011-unit-of-work-for-outbox-transaction.md`, `0012-optimistic-concurrency-with-version.md`, `0013-testcontainers-for-integration-tests.md`
+- Create: `docs/adr/0001-monorepo-with-shared-contracts.md`, `0002-rich-ddd-aggregates-hexagonal.md`, `0003-api-and-single-worker-processes.md`, `0004-trust-gateway-identity-headers.md`, `0005-transactional-outbox-with-unit-of-work.md`, `0006-optimistic-concurrency-with-version.md` (design §6; only decisions worth recording)
 - Modify: `docs/README.md` (link to `adr/README.md`)
 
 **Decisions:**
 - Template sections: `# NNNN. Title`, `Status` (Accepted / Superseded by NNNN), `Date`, `Context`, `Decision`, `Alternatives considered` (each with why it was rejected), `Consequences` (positive and negative), `References` (spec section, 11-28 or 12-05 design section, code path).
 - The content comes from the 11-28 design (§4 approaches, §5 stack table, §6–§9) and the 12-05 design (§4, §9). Do not invent rationale that is not in those documents. Where a document gives none, write `Rationale not recorded`, and add a TODO for the team.
-- `0009-trust-gateway-identity-headers.md` records the security model of design §9: per-route caller rules, what is already in place (non-root, no stack traces, body limit), what was rejected (`helmet`, rate limiting) and why, and the possible shared secret.
+- `0004-trust-gateway-identity-headers.md` records the security model of design §9: per-route caller rules, what is already in place (non-root, no stack traces, body limit), what was rejected (`helmet`, rate limiting) and why, and the possible shared secret.
 - Each ADR stays under one page.
 
-- [ ] **Step 1: Write** the template, the index and the 13 ADRs.
+- [ ] **Step 1: Write** the template, the index and the 6 ADRs.
 - [ ] **Step 2: Verify** with `npm run format:check` (PASS) and that every ADR in the index links to an existing file (`grep -o '([0-9]\{4\}-[^)]*\.md)' docs/adr/README.md`, each path exists).
 - [ ] **Step 3: Commit** `docs: add architecture decision records`.
 
