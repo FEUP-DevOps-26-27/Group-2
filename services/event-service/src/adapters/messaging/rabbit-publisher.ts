@@ -13,13 +13,22 @@ export interface MessagePublisher {
 }
 
 export class RabbitPublisher implements MessagePublisher {
-  constructor(private readonly connection: RabbitConnection) {}
+  static readonly CONFIRM_TIMEOUT_MS = 5_000;
 
-  /** Resolves once the broker has confirmed the message; rejects on nack or channel error. */
+  constructor(
+    private readonly connection: RabbitConnection,
+    private readonly confirmTimeoutMs: number = RabbitPublisher.CONFIRM_TIMEOUT_MS,
+  ) {}
+
+  /** Resolves once the broker has confirmed the message; rejects on nack, channel error or confirm timeout. */
   async publish(message: PublishableMessage): Promise<void> {
     const channel = this.connection.publishChannel();
     const content = Buffer.from(JSON.stringify(message.body));
     await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`broker confirm timed out after ${this.confirmTimeoutMs} ms`)),
+        this.confirmTimeoutMs,
+      );
       channel.publish(
         TOPOLOGY.publishExchange,
         message.routingKey,
@@ -30,7 +39,11 @@ export class RabbitPublisher implements MessagePublisher {
           messageId: message.messageId,
           type: message.type,
         },
-        (error) => (error ? reject(error) : resolve()),
+        (error) => {
+          clearTimeout(timer);
+          if (error) reject(error);
+          else resolve();
+        },
       );
     });
   }

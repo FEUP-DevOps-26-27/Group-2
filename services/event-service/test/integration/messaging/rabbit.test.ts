@@ -97,6 +97,22 @@ describeBroker('RabbitMQ connection and publisher', () => {
     await expect(connection.readinessCheck().check()).rejects.toThrow();
   });
 
+  it('publish rejects when the broker never confirms', async () => {
+    const neverConfirms = { publish: () => true };
+    const fake = { publishChannel: () => neverConfirms } as unknown as RabbitConnection;
+    const started = Date.now();
+
+    await expect(
+      new RabbitPublisher(fake, 100).publish({
+        messageId: 'm1',
+        type: 'EventPublished',
+        routingKey: 'EventPublished',
+        body: {},
+      }),
+    ).rejects.toThrow('broker confirm timed out after 100 ms');
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
   it('reconnects after the broker connection drops', async () => {
     const connection = track(new RabbitConnection(inject('brokerUrl'), logger, RETRY));
     let connectedCount = 0;

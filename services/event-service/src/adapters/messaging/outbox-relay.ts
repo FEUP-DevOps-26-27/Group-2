@@ -1,5 +1,6 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import type { Logger } from '../../shared/logger.js';
+import { BrokerUnavailableError } from './rabbit-connection.js';
 import type { MessagePublisher } from './rabbit-publisher.js';
 
 export interface RelayResult {
@@ -59,6 +60,11 @@ export class OutboxRelay {
             await tx.outboxMessage.update({ where: { id: row.id }, data: { publishedAt: now } });
             result.published += 1;
           } catch (err) {
+            if (err instanceof BrokerUnavailableError) {
+              // Not this row's fault: leave it untouched and stop; the next poll retries.
+              this.logger.debug('broker unavailable; relay paused');
+              break;
+            }
             const delayMs = Math.min(
               OutboxRelay.BASE_BACKOFF_MS * 2 ** row.attempts,
               OutboxRelay.MAX_BACKOFF_MS,

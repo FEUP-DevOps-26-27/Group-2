@@ -29,6 +29,7 @@ interface Session {
 export class RabbitConnection {
   static readonly INITIAL_RETRY_MS = 1_000;
   static readonly MAX_RETRY_MS = 30_000;
+  static readonly CONNECT_TIMEOUT_MS = 10_000;
 
   private readonly initialMs: number;
   private readonly maxMs: number;
@@ -116,7 +117,7 @@ export class RabbitConnection {
   }
 
   private async connectOnce(): Promise<void> {
-    const model = await connect(this.url);
+    const model = await connect(this.url, { timeout: RabbitConnection.CONNECT_TIMEOUT_MS });
     // Attached before anything else so an early error cannot go unhandled.
     const session: Session = { model, channels: undefined as never, failed: false };
     this.watch(session, model);

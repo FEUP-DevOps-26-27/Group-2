@@ -5,7 +5,10 @@ import { afterEach, beforeEach, expect, inject, it } from 'vitest';
 import { eventPublishedMessageSchema } from '@group2/contracts';
 import { createPrismaClient } from '../../../src/adapters/db/prisma-client.js';
 import { OutboxRelay } from '../../../src/adapters/messaging/outbox-relay.js';
-import { RabbitConnection } from '../../../src/adapters/messaging/rabbit-connection.js';
+import {
+  BrokerUnavailableError,
+  RabbitConnection,
+} from '../../../src/adapters/messaging/rabbit-connection.js';
 import {
   RabbitPublisher,
   type MessagePublisher,
@@ -83,6 +86,30 @@ describeDb('OutboxRelay', () => {
 
     expect(result).toEqual({ published: 1, failed: 0 });
     expect(publisher.seen).toEqual([ids.m2]);
+  });
+
+  it('broker unavailable pauses the batch without recording attempts', async () => {
+    await insertRow(ids.m1, at(1));
+    await insertRow(ids.m2, at(2));
+    await insertRow(ids.m3, at(3));
+    let calls = 0;
+    const publisher: MessagePublisher = {
+      publish: async () => {
+        calls += 1;
+        throw new BrokerUnavailableError();
+      },
+    };
+
+    const result = await new OutboxRelay(testPrisma(), publisher, logger, () => T).relayOnce();
+
+    expect(result).toEqual({ published: 0, failed: 0 });
+    expect(calls).toBe(1);
+    for (const id of Object.values(ids)) {
+      const r = await row(id);
+      expect(r.attempts).toBe(0);
+      expect(r.nextAttemptAt).toBeNull();
+      expect(r.publishedAt).toBeNull();
+    }
   });
 
   it('failed publish is retried after backoff', async () => {
