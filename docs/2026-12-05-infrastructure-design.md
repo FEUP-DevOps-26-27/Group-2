@@ -34,7 +34,7 @@ A third, smaller goal: record the architecture decisions as ADRs in `docs/adr/`,
 
 **Anti-goals (a failure even if it works)**
 
-- Endpoint authors waiting on infrastructure, or editing the same infrastructure files at the same time. PR 1 must land first and fast.
+- Endpoint authors waiting on infrastructure, or editing the same infrastructure files at the same time. Phase 1 must be done first and fast.
 - Business rules in adapters, or Prisma/amqplib/`fetch` imported in `domain/` or `application/` (§3 boundaries).
 - A pattern in the report with no code behind it, or code with no test that shows the pattern working (for example, a breaker that is never tested to open).
 - A message published outside the outbox (§3 "never").
@@ -66,7 +66,7 @@ On top of C, who writes the repositories was a separate question:
 
 ## 5. Design
 
-Four PRs, in this order. PR 1 is the priority. PRs 2–4 can merge in any order once PR 1 is in.
+**One pull request, built in four phases** (user decision, 2026-12-05: the infrastructure tasks go into a single PR that grows as they are done). The phases keep the names "PR 1" to "PR 4" below. Phase 1 is the priority. Scope reduced to the **Event service only** (user decision, same day): a teammate is building the Promoter service's persistence and HTTP layer.
 
 ### PR 1: persistence and inbound HTTP (unblocks the endpoints)
 
