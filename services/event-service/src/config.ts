@@ -5,8 +5,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(3002),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
+  DATABASE_URL: z.string().min(1),
   // Optional for now: make each one required when the adapter that uses it exists.
-  DATABASE_URL: z.string().min(1).optional(),
   BROKER_URL: z.string().min(1).optional(),
   PROMOTER_SERVICE_URL: z.url().optional(),
   PLACES_API_URL: z.url().optional(),

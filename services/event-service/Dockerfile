@@ -11,6 +11,11 @@ COPY packages/contracts packages/contracts
 COPY services/event-service services/event-service
 RUN npm run build -w @group2/contracts && npm run build -w @group2/event-service
 
+# One-off migration job (compose service `event-migrate`): needs the Prisma CLI (dev dependency).
+FROM build AS migrate
+WORKDIR /app/services/event-service
+CMD ["npx", "prisma", "migrate", "deploy"]
+
 FROM node:24-alpine AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./

@@ -60,8 +60,8 @@ services:
       BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
       PROMOTER_SERVICE_URL: ${PROMOTER_SERVICE_URL:-http://promoter-api:3001}
     depends_on:
-      event-db:
-        condition: service_healthy
+      event-migrate:
+        condition: service_completed_successfully
       broker:
         condition: service_started
     healthcheck:
@@ -83,6 +83,18 @@ services:
     environment: *event-env
     depends_on:
       - event-api
+
+  # Applies the Prisma migrations, then exits. event-api starts only after it succeeds.
+  event-migrate:
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: ${EVENT_DATABASE_URL:-postgresql://postgres:postgres@event-db:5432/event}
+    depends_on:
+      event-db:
+        condition: service_healthy
 
   event-db:
     image: postgres:17-alpine
