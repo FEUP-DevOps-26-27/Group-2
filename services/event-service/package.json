@@ -30,6 +30,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@group2/mocks": "*",
     "@testcontainers/postgresql": "^12.2.2",
     "@types/express": "^5.0.0",
     "@types/opossum": "^8.1.9",

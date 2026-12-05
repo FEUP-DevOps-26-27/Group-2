@@ -3,6 +3,7 @@ FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/
+COPY mocks/package.json mocks/
 COPY services/event-service/package.json services/event-service/
 RUN npm ci --workspace=@group2/event-service --include-workspace-root
 
@@ -20,6 +21,7 @@ FROM node:24-alpine AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/contracts/package.json packages/contracts/
+COPY mocks/package.json mocks/
 COPY services/event-service/package.json services/event-service/
 RUN npm ci --omit=dev --workspace=@group2/event-service
 

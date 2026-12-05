@@ -21,7 +21,7 @@ npm run build -w @group2/contracts   # contracts compiles to dist; build it firs
 npm run dev -w @group2/event-service
 npm run dev:worker -w @group2/event-service
 npm test -w @group2/event-service     # needs Docker: starts a PostgreSQL with Testcontainers
-SKIP_DB_TESTS=1 npm test -w @group2/event-service   # unit tests only, no Docker
+SKIP_DB_TESTS=1 npm test -w @group2/event-service   # no database tests, no Docker
 ```
 
 Database: `npm run db:migrate -w @group2/event-service -- --name <change>` creates a migration after you edit
@@ -32,15 +32,14 @@ Docker (repo root as context): `docker build -f services/event-service/Dockerfil
 
 ## Environment
 
-| Var                                                                    | Default     | Notes                            |
-| ---------------------------------------------------------------------- | ----------- | -------------------------------- |
-| NODE_ENV                                                               | development | development, test, production    |
-| PORT                                                                   | 3002        |                                  |
-| LOG_LEVEL                                                              | info        | pino level                       |
-| HTTP_TIMEOUT_MS                                                        | 3000        | outbound HTTP timeout            |
-| DATABASE_URL                                                           | none        | required                         |
-| BROKER_URL                                                             | unset       | required once the adapter exists |
-| PROMOTER_SERVICE_URL, PLACES_API_URL, TICKETS_API_URL, REVIEWS_API_URL | unset       | required once the clients exist  |
+| Var                                                                    | Default     | Notes                              |
+| ---------------------------------------------------------------------- | ----------- | ---------------------------------- |
+| NODE_ENV                                                               | development | development, test, production      |
+| PORT                                                                   | 3002        |                                    |
+| LOG_LEVEL                                                              | info        | pino level                         |
+| DATABASE_URL                                                           | none        | required                           |
+| BROKER_URL                                                             | unset       | required once the adapter exists   |
+| PROMOTER_SERVICE_URL, PLACES_API_URL, TICKETS_API_URL, REVIEWS_API_URL | none        | required (Compose points at mocks) |
 
 ## Layout
 
@@ -81,3 +80,21 @@ The worked example is `test/integration/example-endpoint.test.ts`: copy its shap
 Errors need no handling in the route: throw domain errors (400/403/404/409 by their `kind`, problem `type`
 `urn:group2:problem:<code>`); a concurrent edit becomes 409 `concurrency-conflict`; validation failures are 400
 with an `errors` list. Every write to an event goes through `update`, which fails if someone else saved it first.
+
+## Calling another service
+
+Outbound calls go through `src/adapters/clients/`: one `ResilientHttpClient` per dependency (Promoter Service,
+Places, Tickets, Reviews) wrapped by a client class that is the anti-corruption layer (the other group's JSON
+stays in that one file). `src/main/api.ts` builds them; use cases receive the port (`PlacesClient`, ...), never
+`fetch`.
+
+- Each call has a timeout (`TIMEOUT_MS` on the client class) inside a circuit breaker (`DEFAULT_BREAKER`).
+- Timeout, network error, 5xx, a malformed body or an open breaker throw `DependencyUnavailableError`: 503
+  `dependency-unavailable`. Places 409/422 become `PlacesRefusedError` with the same status. Other 4xx never
+  open the breaker. See [ADR 0007](../../docs/adr/0007-timeout-and-circuit-breaker-on-outbound-calls.md).
+- Booking a place (Booking and Rebooking) goes through `BookingFlow.bookAndSave`, which books with Places,
+  saves, and compensates or retries the save as needed.
+- Dependencies are not in `/health/ready`: a downstream that is down must not take the API out of rotation.
+
+Local runs use the fakes in `mocks/` (`docker compose up` starts them; `mocks/README.md` has the seeded venues and
+how to make a dependency fail to watch the breaker open). Tests: `test/integration/clients-against-mocks.test.ts`.

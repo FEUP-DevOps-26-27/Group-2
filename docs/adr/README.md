@@ -11,5 +11,6 @@ Decisions worth recording: a real choice between alternatives, with lasting cons
 | 0004 | [Security model: trust the Gateway's identity headers](0004-trust-gateway-identity-headers.md)     | Accepted | 2026-12-05 |
 | 0005 | [Transactional outbox, written through a unit of work](0005-transactional-outbox-with-unit-of-work.md) | Accepted | 2026-12-05 |
 | 0006 | [Optimistic concurrency with a version column](0006-optimistic-concurrency-with-version.md)        | Accepted | 2026-11-28 |
+| 0007 | [Timeout and circuit breaker on outbound calls](0007-timeout-and-circuit-breaker-on-outbound-calls.md) | Accepted | 2026-12-05 |
 
-Planned: timeout + circuit breaker on outbound calls (PR 2); idempotent consumer (PR 3).
+Planned: idempotent consumer (PR 3).

@@ -6,13 +6,13 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   DATABASE_URL: z.string().min(1),
-  // Optional for now: make each one required when the adapter that uses it exists.
+  // Optional for now: make it required when the adapter that uses it exists.
   BROKER_URL: z.string().min(1).optional(),
-  PROMOTER_SERVICE_URL: z.url().optional(),
-  PLACES_API_URL: z.url().optional(),
-  TICKETS_API_URL: z.url().optional(),
-  REVIEWS_API_URL: z.url().optional(),
-  HTTP_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
+  // The other services. Timeouts and breaker settings are constants in adapters/clients/.
+  PROMOTER_SERVICE_URL: z.url(),
+  PLACES_API_URL: z.url(),
+  TICKETS_API_URL: z.url(),
+  REVIEWS_API_URL: z.url(),
 });
 
 export type Config = z.infer<typeof envSchema>;
