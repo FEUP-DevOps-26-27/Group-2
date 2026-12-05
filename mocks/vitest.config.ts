@@ -6,8 +6,13 @@ export default defineConfig({
     ...sharedTestConfig,
     coverage: {
       ...sharedTestConfig.coverage,
-      // The entry point only reads PORT and listens.
-      exclude: [...(sharedTestConfig.coverage?.exclude ?? []), 'src/main.ts'],
+      exclude: [
+        ...(sharedTestConfig.coverage?.exclude ?? []),
+        // The entry point only reads PORT and listens.
+        'src/main.ts',
+        // Needs a real broker: exercised in Compose.
+        'src/booking-cancelled-publisher.ts',
+      ],
     },
   },
 });

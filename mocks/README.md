@@ -40,6 +40,14 @@ Seeded venues:
 Booking refusals are `application/problem+json` with type `https://places.mock/problems/<code>`: 409
 `event-already-booked`, 409 `days-taken`, 422 `unknown-venue`, 422 `unknown-booking`.
 
+## Cancel a booking (end-to-end demo)
+
+Dev-only: `POST /places/__mock/bookings/{bookingId}/cancel` with an optional `{ "promoterId": "...", "reason": "..." }`
+removes the booking and publishes a real `BookingCancelled` message on the `places` exchange (routing key
+`BookingCancelled`), so the event service's consumer cancels the event. It needs `BROKER_URL` (for example
+`amqp://guest:guest@rabbitmq:5672`); without it the endpoint answers 503 `broker-not-configured` and keeps the booking.
+Answers 202 with the published message, 404 for an unknown booking.
+
 ## Fault injection (circuit-breaker demo)
 
 `PUT /__mock/faults/{places|tickets|reviews}` with `{ "mode": "ok" | "fail" | "slow", "delayMs": 5000 }`.

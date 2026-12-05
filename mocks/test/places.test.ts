@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import request from 'supertest';
+import { bookingCancelledMessageSchema } from '@group2/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createMockApp } from '../src/app.js';
+import type { CancellationPublisher } from '../src/booking-cancelled-publisher.js';
 
 const PORTO_500 = '11111111-1111-4111-8111-111111111111';
 const LISBON_2000 = '22222222-2222-4222-8222-222222222222';
@@ -138,5 +140,76 @@ describe('places mock', () => {
       .post('/places/bookings')
       .send(booking({ firstDay: '2027-03-05', lastDay: '2027-03-01' }));
     expect(res.status).toBe(400);
+  });
+});
+
+describe('places mock: cancel booking (dev-only)', () => {
+  const recorder = () => {
+    const messages: object[] = [];
+    const publisher: CancellationPublisher = {
+      publish: async (message) => {
+        messages.push(message);
+      },
+    };
+    return { messages, publisher };
+  };
+
+  it('cancel publishes a valid BookingCancelled and removes the booking', async () => {
+    const { messages, publisher } = recorder();
+    const app = createMockApp({ cancellations: publisher });
+    const body = booking();
+    const created = await request(app).post('/places/bookings').send(body);
+
+    const res = await request(app)
+      .post(`/places/__mock/bookings/${created.body.bookingId}/cancel`)
+      .send({});
+
+    expect(res.status).toBe(202);
+    expect(messages).toHaveLength(1);
+    const parsed = bookingCancelledMessageSchema.parse(messages[0]);
+    expect(parsed.payload).toMatchObject({
+      bookingId: created.body.bookingId,
+      eventId: body.eventId,
+      venueId: body.venueId,
+      cancelledBy: 'places',
+      reason: 'VENUE_MANAGER_CANCELLED',
+    });
+    expect(res.body).toEqual(messages[0]);
+    const list = await request(app).get(`/places/bookings?eventId=${body.eventId}`);
+    expect(list.body).toEqual([]);
+  });
+
+  it('cancel uses the promoterId and reason from the body', async () => {
+    const { messages, publisher } = recorder();
+    const app = createMockApp({ cancellations: publisher });
+    const created = await request(app).post('/places/bookings').send(booking());
+    const promoterId = randomUUID();
+    await request(app)
+      .post(`/places/__mock/bookings/${created.body.bookingId}/cancel`)
+      .send({ promoterId, reason: 'FIRE' });
+    expect(bookingCancelledMessageSchema.parse(messages[0]).payload).toMatchObject({
+      promoterId,
+      reason: 'FIRE',
+    });
+  });
+
+  it('cancel of an unknown booking is 404', async () => {
+    const { messages, publisher } = recorder();
+    const app = createMockApp({ cancellations: publisher });
+    const res = await request(app).post(`/places/__mock/bookings/${randomUUID()}/cancel`);
+    expect(res.status).toBe(404);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(messages).toHaveLength(0);
+  });
+
+  it('cancel without a broker is 503 and keeps the booking', async () => {
+    const app = createMockApp();
+    const body = booking();
+    const created = await request(app).post('/places/bookings').send(body);
+    const res = await request(app).post(`/places/__mock/bookings/${created.body.bookingId}/cancel`);
+    expect(res.status).toBe(503);
+    expect(res.body.type).toMatch(/\/broker-not-configured$/);
+    const list = await request(app).get(`/places/bookings?eventId=${body.eventId}`);
+    expect(list.body).toHaveLength(1);
   });
 });

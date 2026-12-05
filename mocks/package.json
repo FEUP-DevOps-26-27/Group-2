@@ -19,10 +19,12 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "amqplib": "^2.4.3",
     "express": "^5.1.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@group2/contracts": "*",
     "@types/express": "^5.0.0"
   }
 }

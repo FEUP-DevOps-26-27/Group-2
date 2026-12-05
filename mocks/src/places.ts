@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
+import type { CancellationPublisher } from './booking-cancelled-publisher.js';
 import { sendProblem } from './problem.js';
 
 const PROBLEM_BASE = 'https://places.mock/problems';
@@ -56,7 +57,7 @@ const bookingBody = z
   .refine((b) => b.firstDay <= b.lastDay, { message: 'lastDay must not be before firstDay' });
 
 /** Group 5 (Places): venues are fixed, bookings live in memory for the life of the router. */
-export function placesRouter(): Router {
+export function placesRouter(cancellations?: CancellationPublisher): Router {
   const bookings = new Map<string, Booking>();
   const router = Router();
   const refuse = (res: Response, status: number, code: string, detail: string) =>
@@ -120,6 +121,39 @@ export function placesRouter(): Router {
       return refuse(res, 404, 'not-found', 'No such booking');
     }
     res.status(204).end();
+  });
+
+  const cancelBody = z.object({
+    promoterId: z.string().min(1).optional(),
+    reason: z.string().min(1).optional(),
+  });
+
+  // Dev-only: Group 5 cancelling a booking, so the event service's consumer can be demoed.
+  router.post('/__mock/bookings/:bookingId/cancel', async (req, res) => {
+    const parsed = cancelBody.safeParse(req.body ?? {});
+    if (!parsed.success) return refuse(res, 400, 'invalid-body', parsed.error.message);
+    const booking = bookings.get(String(req.params.bookingId));
+    if (!booking) return refuse(res, 404, 'not-found', 'No such booking');
+    if (!cancellations) {
+      return refuse(res, 503, 'broker-not-configured', 'Set BROKER_URL to publish messages');
+    }
+    const message = {
+      messageId: randomUUID(),
+      type: 'BookingCancelled',
+      occuredAt: new Date().toISOString(),
+      schemaVersion: 1,
+      payload: {
+        bookingId: booking.bookingId,
+        eventId: booking.eventId,
+        promoterId: parsed.data.promoterId ?? '00000000-0000-4000-8000-000000000000',
+        venueId: booking.venueId,
+        cancelledBy: 'places',
+        reason: parsed.data.reason ?? 'VENUE_MANAGER_CANCELLED',
+      },
+    };
+    await cancellations.publish(message);
+    bookings.delete(booking.bookingId);
+    res.status(202).json(message);
   });
 
   return router;
