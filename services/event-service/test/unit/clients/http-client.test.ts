@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { pino } from 'pino';
+import { pino, type Logger } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RequestContext } from '../../../src/adapters/http/request-context.js';
 import {
@@ -32,13 +32,17 @@ const json =
     res.end(JSON.stringify(body));
   };
 
-const newClient = (url = baseUrl): ResilientHttpClient =>
+const newClient = (
+  url = baseUrl,
+  timeoutMs = 1_000,
+  logger: Logger = pino({ level: 'silent' }),
+): ResilientHttpClient =>
   new ResilientHttpClient({
     dependency: 'places',
     baseUrl: url,
-    timeoutMs: 100,
+    timeoutMs,
     breaker: BREAKER,
-    logger: pino({ level: 'silent' }),
+    logger,
   });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -105,9 +109,9 @@ describe('ResilientHttpClient', () => {
       pending.add(setTimeout(() => res.end('{}'), 1_000));
     };
     const start = Date.now();
-    await expect(newClient().request({ method: 'GET', path: '/x' })).rejects.toBeInstanceOf(
-      DependencyUnavailableError,
-    );
+    await expect(
+      newClient(baseUrl, 100).request({ method: 'GET', path: '/x' }),
+    ).rejects.toBeInstanceOf(DependencyUnavailableError);
     expect(Date.now() - start).toBeLessThan(500);
   });
 
@@ -131,6 +135,23 @@ describe('ResilientHttpClient', () => {
       DependencyUnavailableError,
     );
     expect(hits).toBe(2);
+  });
+
+  it('does not log at warn when the open circuit rejects a call', async () => {
+    handler = json(500, {});
+    const levels: number[] = [];
+    const logger = pino(
+      { level: 'debug' },
+      { write: (line: string) => levels.push(JSON.parse(line).level) },
+    );
+    const client = newClient(baseUrl, 1_000, logger);
+    await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+    await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+    expect(client.state).toBe('open');
+    levels.length = 0;
+    await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+    expect(levels.length).toBeGreaterThan(0);
+    expect(levels.every((l) => l < 40)).toBe(true);
   });
 
   it('half-opens after the reset timeout and closes on success', async () => {

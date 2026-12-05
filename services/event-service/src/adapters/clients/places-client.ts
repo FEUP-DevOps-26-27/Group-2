@@ -123,7 +123,11 @@ export class HttpPlacesClient implements PlacesClient {
     const kind = res.status === 409 ? 'conflict' : 'unprocessable';
     const parsed = problemSchema.safeParse(res.body);
     const problem = parsed.success ? parsed.data : {};
-    const code = problem.type?.split(/[/:]/).filter(Boolean).pop() ?? HttpPlacesClient.DEFAULT_CODE;
+    // RFC 9457: a missing type, or "about:blank", means no problem-specific code.
+    const code =
+      problem.type && problem.type !== 'about:blank'
+        ? (problem.type.split(/[/:]/).filter(Boolean).pop() ?? HttpPlacesClient.DEFAULT_CODE)
+        : HttpPlacesClient.DEFAULT_CODE;
     const detail = problem.detail ?? problem.title ?? `Places refused the request (${res.status})`;
     return new PlacesRefusedError(kind, code, detail);
   }

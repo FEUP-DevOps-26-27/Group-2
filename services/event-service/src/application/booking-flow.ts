@@ -27,16 +27,20 @@ export interface BookingRequest {
  *   save is retried with the booking id Places reports; after the last attempt the error is rethrown.
  *
  * @example
- * const flow = new BookingFlow(placesClient, logger);
+ * // In a command (e.g. bookPlace): `places`, `unitOfWork`, `integrationEvents`
+ * // (IntegrationEventMapper) and `logger` are the command's dependencies.
+ * const flow = new BookingFlow(places, logger);
+ * const venue = await places.getVenue(venueId);
  * // capacity and tickets checks first, then:
- * const event = await flow.bookAndSave(
- *   { eventId, venueId, days: BookingDays.between(start, end), currentReservationId: event.reservationId },
+ * const saved = await flow.bookAndSave(
+ *   { eventId, venueId, days: BookingDays.between(start, end), currentReservationId: loaded.reservationId },
  *   (reservationId) =>
  *     unitOfWork.run(async (tx) => {
  *       const fresh = await tx.events.findById(eventId);
- *       fresh.bookPlace(venueId, reservationId); // domain method of the command
+ *       if (fresh === null) throw new EventNotFoundError(eventId);
+ *       fresh.bookPlace(venue, reservationId); // domain method of the command
  *       await tx.events.update(fresh);
- *       await tx.outbox.add(fresh.pullMessages());
+ *       await tx.outbox.add(integrationEvents.toOutboxMessages(fresh.pullDomainEvents()));
  *       return fresh;
  *     }),
  * );

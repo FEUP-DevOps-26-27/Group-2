@@ -131,6 +131,16 @@ describe('HttpPlacesClient', () => {
     });
   });
 
+  it('book: problem type about:blank -> booking-refused', async () => {
+    const { transport, client } = setup();
+    transport.respond({ status: 409, body: { type: 'about:blank', title: 'Conflict' } });
+    await expect(client.book({ eventId: 'e1', venueId: 'v1', days })).rejects.toMatchObject({
+      kind: 'conflict',
+      code: 'booking-refused',
+      message: 'Conflict',
+    });
+  });
+
   it('cancelBooking: DELETE; 204, 200 and 404 are success', async () => {
     const { transport, client } = setup();
     transport.respond(

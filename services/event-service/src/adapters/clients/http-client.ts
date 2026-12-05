@@ -89,10 +89,13 @@ export class ResilientHttpClient implements HttpTransport {
     try {
       return await this.breaker.fire(req);
     } catch (err) {
-      this.logger.warn(
-        { dependency: this.dependency, method: req.method, path: req.path, err },
-        'dependency call failed',
-      );
+      const fields = { dependency: this.dependency, method: req.method, path: req.path, err };
+      // An open circuit rejects instantly; the breaker's `open` event already logged it once at warn.
+      if ((err as { code?: unknown }).code === 'EOPENBREAKER') {
+        this.logger.debug(fields, 'dependency call rejected: circuit open');
+      } else {
+        this.logger.warn(fields, 'dependency call failed');
+      }
       throw new DependencyUnavailableError(this.dependency, err);
     }
   }
@@ -114,6 +117,7 @@ export class ResilientHttpClient implements HttpTransport {
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (response.status >= 500) {
+      await response.body?.cancel().catch(() => undefined);
       throw new Error(`${this.dependency} answered ${response.status}`);
     }
     const text = await response.text();
