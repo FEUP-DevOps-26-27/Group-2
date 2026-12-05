@@ -1,13 +1,55 @@
 # mocks
 
-Fake HTTP APIs of Groups 1 (Reviews), 3 (Tickets) and 5 (Places) for local development and tests. Never deployed.
+One Express process that fakes Groups 5 (Places), 3 (Tickets) and 1 (Reviews) for local development, Compose and
+tests. Never deployed. State is in memory and resets on restart. The wire shapes are the other side of the
+clients in `services/event-service/src/adapters/clients/`.
 
-Not built yet: whoever picks up the mocks issue decides the shape (one process or three, how failures are
-simulated). Endpoints to fake:
+## Run
 
-- Group 5: `GET /venues`, `GET /venues/{venueId}`, `POST /bookings`, `DELETE /bookings/{bookingId}`,
-  `GET /bookings?eventId=`
-- Group 3: sold-tickets count for an event (pending Q2)
-- Group 1: event rating and reviews (pending Q3)
+```bash
+npm run dev -w @group2/mocks        # http://localhost:4000
+docker build -f mocks/Dockerfile .  # image used by Compose (port 4000)
+```
 
-To make it a workspace, add `"mocks"` to `workspaces` in the root `package.json`; CI picks it up automatically.
+Point the event service at one prefix per group:
+
+```
+PLACES_API_URL=http://localhost:4000/places
+TICKETS_API_URL=http://localhost:4000/tickets
+REVIEWS_API_URL=http://localhost:4000/reviews
+```
+
+(In Compose use `http://mocks:4000/...`.) `GET /health/live` answers 200.
+
+## Endpoints
+
+| Group              | Endpoints                                                                                                                                 |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Places `/places`   | `GET /venues?city=&minCapacity=` (dates ignored), `GET /venues/{id}`, `POST /bookings`, `DELETE /bookings/{id}`, `GET /bookings?eventId=` |
+| Tickets `/tickets` | `GET /events/{eventId}/tickets-sold` (0 by default), `PUT /__mock/tickets-sold/{eventId}` with `{ "ticketsSold": 10 }`                    |
+| Reviews `/reviews` | `GET /events/{eventId}/rating?includeReviews=true` (always 4.2 from 2 reviews)                                                            |
+
+Seeded venues:
+
+| Venue id                               | City   | Capacity |
+| -------------------------------------- | ------ | -------- |
+| `11111111-1111-4111-8111-111111111111` | Porto  | 500      |
+| `22222222-2222-4222-8222-222222222222` | Lisbon | 2000     |
+| `33333333-3333-4333-8333-333333333333` | Porto  | 50       |
+
+Booking refusals are `application/problem+json` with type `https://places.mock/problems/<code>`: 409
+`event-already-booked`, 409 `days-taken`, 422 `unknown-venue`, 422 `unknown-booking`.
+
+## Fault injection (circuit-breaker demo)
+
+`PUT /__mock/faults/{places|tickets|reviews}` with `{ "mode": "ok" | "fail" | "slow", "delayMs": 5000 }`.
+`fail` answers every request of that group with 503; `slow` waits `delayMs` (default 5000) and then answers.
+`GET /__mock/faults` shows the current modes.
+
+Open the event service's Places breaker, then close it again:
+
+```bash
+curl -X PUT localhost:4000/__mock/faults/places -H 'content-type: application/json' -d '{"mode":"fail"}'
+# call a Places-backed event-service endpoint a few times until it answers 503 without reaching the mock
+curl -X PUT localhost:4000/__mock/faults/places -H 'content-type: application/json' -d '{"mode":"ok"}'
+```

@@ -61,7 +61,7 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
           '
 
-  # Every services/* folder with a Dockerfile is built automatically.
+  # Every services/* folder (and mocks/) with a Dockerfile is built automatically.
   discover:
     runs-on: ubuntu-latest
     outputs:
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: find
         run: |
-          services=$(ls -d services/*/Dockerfile | cut -d/ -f2 | jq -R . | jq -sc .)
+          services=$(ls -d services/*/Dockerfile mocks/Dockerfile | xargs -n1 dirname | jq -R '{dir: ., name: (. | split("/") | last)}' | jq -sc .)
           echo "services=$services" >> "$GITHUB_OUTPUT"
 
   docker-build:
@@ -79,14 +79,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: ${{ fromJson(needs.discover.outputs.services) }}
+        service: ${{ fromJson(needs.discover.outputs.services) }} # [{dir, name}]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: services/${{ matrix.service }}/Dockerfile
+          file: ${{ matrix.service.dir }}/Dockerfile
           push: false
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
