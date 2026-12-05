@@ -84,10 +84,10 @@ describe('platform http app', () => {
       logger,
       registerRoutes: (a) => {
         a.get('/full', () => {
-          throw new HttpProblem(409, 'Conflict', { detail: 'taken', type: 'urn:x' });
+          throw new HttpProblem({ status: 409, title: 'Conflict', detail: 'taken', type: 'urn:x' });
         });
         a.get('/bare', () => {
-          throw new HttpProblem(422, 'Unprocessable');
+          throw new HttpProblem({ status: 422, title: 'Unprocessable' });
         });
       },
     });
