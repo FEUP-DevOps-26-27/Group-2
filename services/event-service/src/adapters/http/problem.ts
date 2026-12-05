@@ -1,6 +1,10 @@
 import { STATUS_CODES } from 'node:http';
 import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
-import { ConcurrencyConflictError } from '../../application/errors.js';
+import {
+  ConcurrencyConflictError,
+  DependencyUnavailableError,
+  PlacesRefusedError,
+} from '../../application/errors.js';
 import { DomainError, type DomainErrorKind } from '../../domain/errors.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { Logger } from '../../shared/logger.js';
@@ -94,6 +98,23 @@ function knownProblem(err: unknown): ProblemOptions | undefined {
   if (err instanceof ConcurrencyConflictError) {
     return { status: 409, title: 'Conflict', detail: err.message, type: problemType(err.code) };
   }
+  if (err instanceof DependencyUnavailableError) {
+    return {
+      status: 503,
+      title: 'Service Unavailable',
+      detail: err.message,
+      type: problemType(err.code),
+    };
+  }
+  if (err instanceof PlacesRefusedError) {
+    const status = err.kind === 'conflict' ? 409 : 422;
+    return {
+      status,
+      title: STATUS_CODES[status]!,
+      detail: err.message,
+      type: problemType(err.code),
+    };
+  }
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     // Unique constraint (e.g. a booking id already held by another event): the client can act on it.
     if (err.code === 'P2002') {
@@ -135,6 +156,13 @@ export function errorHandler(logger: Logger, exposeErrors = false): ErrorRequest
     }
     const known = knownProblem(err);
     if (known) {
+      if (err instanceof DependencyUnavailableError) {
+        // The client already logged the cause; record which dependency failed this request.
+        logger.warn(
+          { dependency: err.dependency, requestId: res.locals['requestId'] },
+          'dependency unavailable',
+        );
+      }
       problem(req, res, known);
       return;
     }

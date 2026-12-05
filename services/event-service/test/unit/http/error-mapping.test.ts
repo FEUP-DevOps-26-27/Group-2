@@ -2,7 +2,11 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../../src/adapters/http/app.js';
-import { ConcurrencyConflictError } from '../../../src/application/errors.js';
+import {
+  ConcurrencyConflictError,
+  DependencyUnavailableError,
+  PlacesRefusedError,
+} from '../../../src/application/errors.js';
 import {
   EventNotFoundError,
   InvalidEventDataError,
@@ -17,6 +21,9 @@ const errors: Record<string, Error> = {
   notFound: new EventNotFoundError('e1'),
   conflict: new InvalidEventStateError('publish', 'CANCELLED'),
   concurrency: new ConcurrencyConflictError('Event', 'e1'),
+  dependency: new DependencyUnavailableError('places'),
+  placesConflict: new PlacesRefusedError('conflict', 'days-taken', 'The venue is taken'),
+  placesUnprocessable: new PlacesRefusedError('unprocessable', 'unknown-venue', 'No such venue'),
   uniqueViolation: new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
     code: 'P2002',
     clientVersion: Prisma.prismaVersion.client,
@@ -43,11 +50,19 @@ describe('error mapping', () => {
     ['notFound', 404, 'urn:group2:problem:event-not-found'],
     ['conflict', 409, 'urn:group2:problem:invalid-event-state'],
     ['concurrency', 409, 'urn:group2:problem:concurrency-conflict'],
+    ['dependency', 503, 'urn:group2:problem:dependency-unavailable'],
+    ['placesConflict', 409, 'urn:group2:problem:days-taken'],
+    ['placesUnprocessable', 422, 'urn:group2:problem:unknown-venue'],
   ])('%s → %i with type %s', async (kind, status, type) => {
     const res = await request(app).get(`/err/${kind}`);
     expect(res.status).toBe(status);
     expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(res.body).toMatchObject({ status, type, detail: errors[kind]!.message });
+  });
+
+  it('an unavailable dependency is 503 titled Service Unavailable', async () => {
+    const res = await request(app).get('/err/dependency');
+    expect(res.body.title).toBe('Service Unavailable');
   });
 
   it('a unique-constraint violation is 409, not 500', async () => {

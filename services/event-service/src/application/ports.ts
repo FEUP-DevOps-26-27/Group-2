@@ -1,6 +1,8 @@
 import type { EventCategoryValue } from '../domain/event-details.js';
 import type { EventStatus } from '../domain/event-lifecycle.js';
+import type { BookingDays } from '../domain/event-schedule.js';
 import type { Event } from '../domain/event.js';
+import type { Venue } from '../domain/place.js';
 
 // Interfaces the application needs from the outside world. Implementations live in `adapters/`.
 // Commands and queries take these in their constructor, so unit tests can pass in-memory fakes.
@@ -82,4 +84,78 @@ export interface TransactionContext {
  */
 export interface UnitOfWork {
   run<T>(work: (tx: TransactionContext) => Promise<T>): Promise<T>;
+}
+
+/** What the application needs from a logger; a pino `Logger` satisfies it structurally. */
+export interface ApplicationLogger {
+  warn(obj: object, msg: string): void;
+  error(obj: object, msg: string): void;
+}
+
+/** Throws `DependencyUnavailableError` when the Promoter service cannot be reached. */
+export interface PromoterClient {
+  isPromoter(userId: string): Promise<boolean>;
+}
+
+export interface VenueSearch {
+  days: BookingDays;
+  minCapacity: number;
+  city?: string | undefined;
+}
+
+export interface VenueOffer {
+  venue: Venue;
+  /** Average rating of the venue; null when it has none. */
+  rating: number | null;
+}
+
+export interface BookingOrder {
+  eventId: string;
+  venueId: string;
+  days: BookingDays;
+  /** Set for a Rebooking: the booking this one replaces. */
+  replacesBookingId?: string | undefined;
+}
+
+export interface CurrentBooking {
+  bookingId: string;
+  venueId: string;
+}
+
+/**
+ * Places (Group 5). Every method throws `DependencyUnavailableError` when Places cannot be reached
+ * and `PlacesRefusedError` when it refuses for a business reason.
+ */
+export interface PlacesClient {
+  /** An unknown venue is a `PlacesRefusedError('unprocessable', 'unknown-venue')`. */
+  getVenue(venueId: string): Promise<Venue>;
+  searchVenues(search: VenueSearch): Promise<VenueOffer[]>;
+  /** Returns the new booking id. */
+  book(order: BookingOrder): Promise<string>;
+  /** An unknown booking (404) counts as success. */
+  cancelBooking(bookingId: string): Promise<void>;
+  findCurrentBooking(eventId: string): Promise<CurrentBooking | null>;
+}
+
+/** Throws `DependencyUnavailableError` when Tickets cannot be reached. */
+export interface TicketsClient {
+  ticketsSold(eventId: string): Promise<number>;
+}
+
+export interface ReviewSummary {
+  reviewId: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface EventRating {
+  averageRating: number | null;
+  reviewCount: number;
+  reviews?: ReviewSummary[] | undefined;
+}
+
+/** Throws `DependencyUnavailableError` when Reviews cannot be reached. */
+export interface ReviewsClient {
+  getEventRating(eventId: string, includeReviews: boolean): Promise<EventRating>;
 }
