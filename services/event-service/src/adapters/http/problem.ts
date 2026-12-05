@@ -2,6 +2,7 @@ import { STATUS_CODES } from 'node:http';
 import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
 import { ConcurrencyConflictError } from '../../application/errors.js';
 import { DomainError, type DomainErrorKind } from '../../domain/errors.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { Logger } from '../../shared/logger.js';
 
 export interface FieldError {
@@ -92,6 +93,26 @@ function knownProblem(err: unknown): ProblemOptions | undefined {
   }
   if (err instanceof ConcurrencyConflictError) {
     return { status: 409, title: 'Conflict', detail: err.message, type: problemType(err.code) };
+  }
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    // Unique constraint (e.g. a booking id already held by another event): the client can act on it.
+    if (err.code === 'P2002') {
+      return {
+        status: 409,
+        title: 'Conflict',
+        detail: 'The resource already exists',
+        type: problemType('already-exists'),
+      };
+    }
+    // The transaction could not start in time or timed out (pool saturated): retry later.
+    if (err.code === 'P2028') {
+      return {
+        status: 503,
+        title: 'Service Unavailable',
+        detail: 'The database is busy; retry later',
+        type: problemType('database-busy'),
+      };
+    }
   }
   const status = clientErrorStatus(err);
   if (status !== undefined) {

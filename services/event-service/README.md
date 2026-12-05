@@ -70,7 +70,8 @@ The worked example is `test/integration/example-endpoint.test.ts`: copy its shap
      (`event.assertOwnedBy(userId)`), call **one** aggregate method, `tx.events.update(event)` (or `add`), then
      `tx.outbox.add(integrationEvents.toOutboxMessages(event.pullDomainEvents()))`. The event and its messages
      commit together, or neither does.
-2. **Schemas** in `src/adapters/http/<feature>-schemas.ts` (Zod: body, params, query).
+2. **Schemas** in `src/adapters/http/<feature>-schemas.ts` (Zod: body, params, query). Query values arrive as
+   strings: use `queryInteger` (from `validate.ts`) for numbers, never `z.coerce.number()` / `z.coerce.boolean()`.
 3. **Router** in `src/adapters/http/<feature>-router.ts`: caller rule (`requireUser`, `requireService(...)`,
    `requireCaller`, or none for public routes) → `validate({ body, params, query })` → `execute(...)` → response.
    Read the caller with `identity(res)` and the parsed input with `input(res)`.

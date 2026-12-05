@@ -1,6 +1,13 @@
 import type { RequestHandler, Response } from 'express';
-import type { ZodType } from 'zod';
+import { z, type ZodType } from 'zod';
 import { HttpProblem, type FieldError } from './problem.js';
+
+/**
+ * A non-negative decimal integer from the query string ("12" → 12). Use it instead of
+ * `z.coerce.number()`, which silently accepts "0x10", "1e1" or " 5 ". Add bounds with
+ * `.pipe(z.number().min(1).max(100))`. (Likewise, never `z.coerce.boolean()`: it turns "false" into true.)
+ */
+export const queryInteger = z.string().regex(/^\d+$/, 'must be a whole number').transform(Number);
 
 interface Schemas<B, P, Q> {
   body?: ZodType<B>;

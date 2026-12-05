@@ -3,7 +3,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createApp } from '../../../src/adapters/http/app.js';
-import { input, validate } from '../../../src/adapters/http/validate.js';
+import { input, queryInteger, validate } from '../../../src/adapters/http/validate.js';
 
 const app = createApp({
   logger: pino({ level: 'silent' }),
@@ -20,7 +20,7 @@ const app = createApp({
     );
     a.get(
       '/things',
-      validate({ query: z.object({ page: z.coerce.number().int().min(1).default(1) }) }),
+      validate({ query: z.object({ page: queryInteger.pipe(z.number().min(1)).default(1) }) }),
       (_req, res) => {
         res.json(input(res).query);
       },
@@ -58,6 +58,18 @@ describe('validate', () => {
     expect(bad.status).toBe(400);
     expect(bad.body.errors[0].path).toBe('query.page');
     expect((await request(app).get('/things?page=1&page=2')).status).toBe(400);
+  });
+
+  it.each(['0x10', '1e1', ' 5 ', '-1', '1.5', ''])(
+    'rejects %j as a query integer (no silent coercion)',
+    async (raw) => {
+      const res = await request(app).get(`/things?page=${encodeURIComponent(raw)}`);
+      expect(res.status).toBe(400);
+    },
+  );
+
+  it('accepts a plain decimal query integer', async () => {
+    expect((await request(app).get('/things?page=12')).body).toEqual({ page: 12 });
   });
 
   it('applies query defaults', async () => {

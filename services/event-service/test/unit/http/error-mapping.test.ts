@@ -9,6 +9,7 @@ import {
   InvalidEventStateError,
   NotEventOwnerError,
 } from '../../../src/domain/errors.js';
+import { Prisma } from '../../../src/generated/prisma/client.js';
 
 const errors: Record<string, Error> = {
   validation: new InvalidEventDataError('max-tickets', 'maxTickets must be positive'),
@@ -16,6 +17,14 @@ const errors: Record<string, Error> = {
   notFound: new EventNotFoundError('e1'),
   conflict: new InvalidEventStateError('publish', 'CANCELLED'),
   concurrency: new ConcurrencyConflictError('Event', 'e1'),
+  uniqueViolation: new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: Prisma.prismaVersion.client,
+  }),
+  transactionUnavailable: new Prisma.PrismaClientKnownRequestError('Transaction API error', {
+    code: 'P2028',
+    clientVersion: Prisma.prismaVersion.client,
+  }),
 };
 
 const app = createApp({
@@ -39,5 +48,17 @@ describe('error mapping', () => {
     expect(res.status).toBe(status);
     expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(res.body).toMatchObject({ status, type, detail: errors[kind]!.message });
+  });
+
+  it('a unique-constraint violation is 409, not 500', async () => {
+    const res = await request(app).get('/err/uniqueViolation');
+    expect(res.status).toBe(409);
+    expect(res.body.type).toBe('urn:group2:problem:already-exists');
+  });
+
+  it('a transaction that cannot start or times out is 503, not 500', async () => {
+    const res = await request(app).get('/err/transactionUnavailable');
+    expect(res.status).toBe(503);
+    expect(res.body.type).toBe('urn:group2:problem:database-busy');
   });
 });
