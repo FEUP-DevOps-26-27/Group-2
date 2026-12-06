@@ -1,5 +1,6 @@
 import { STATUS_CODES } from 'node:http';
 import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
+import { DomainError, type DomainErrorKind } from '../../domain/errors.js';
 import type { Logger } from '../../shared/logger.js';
 
 export interface ProblemOptions {
@@ -48,6 +49,13 @@ export const notFoundHandler: RequestHandler = (req, res) => {
   });
 };
 
+const DOMAIN_ERROR_STATUS: Record<DomainErrorKind, number> = {
+  validation: 400,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+};
+
 function clientErrorStatus(err: unknown): number | undefined {
   if (err instanceof Error && 'status' in err) {
     const status = (err as { status: unknown }).status;
@@ -65,6 +73,16 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
     }
     if (err instanceof HttpProblem) {
       problem(req, res, err);
+      return;
+    }
+    if (err instanceof DomainError) {
+      const status = DOMAIN_ERROR_STATUS[err.kind];
+      problem(req, res, {
+        status,
+        title: STATUS_CODES[status] ?? 'Error',
+        detail: err.message,
+        type: `urn:problem-type:${err.code}`,
+      });
       return;
     }
     // body-parser errors (invalid JSON, payload too large, ...) carry a 4xx status.

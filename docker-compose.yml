@@ -35,6 +35,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${PROMOTER_DB_NAME:-promoter}
+      NODE_ENV: ${NODE_ENV:-development}
     volumes:
       - promoter-db-data:/var/lib/postgresql/data
     healthcheck:

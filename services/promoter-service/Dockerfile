@@ -13,6 +13,10 @@ RUN npm ci --workspace=@group2/promoter-service --include-workspace-root
 # ---- build ----
 FROM deps AS build
 COPY services/promoter-service services/promoter-service
+# ---- build ----
+FROM deps AS build
+COPY services/promoter-service services/promoter-service
+RUN npm exec -w @group2/promoter-service -- prisma generate --schema prisma/schema.prisma
 RUN npm run build -w @group2/promoter-service
 
 # ---- production deps only ----
@@ -31,6 +35,8 @@ WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=prod-deps /app/services/promoter-service ./services/promoter-service
 COPY --from=build /app/services/promoter-service/dist ./services/promoter-service/dist
+COPY --from=build /app/services/promoter-service/node_modules/.prisma ./services/promoter-service/node_modules/.prisma
+COPY --from=build /app/services/promoter-service/prisma ./services/promoter-service/prisma
 WORKDIR /app/services/promoter-service
 USER node
 EXPOSE 3001

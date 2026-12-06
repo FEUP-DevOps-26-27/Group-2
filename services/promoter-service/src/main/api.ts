@@ -1,11 +1,33 @@
+import { PrismaClient } from '@prisma/client';
+
+import { PrismaPromoterRepository } from '../adapters/db/prisma-promoter-repository.js';
 import { createApp } from '../adapters/http/app.js';
+import { createPromotersRouter } from '../adapters/http/promoters-router.js';
+import { RegisterPromoter } from '../application/commands/register-promoter.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../shared/logger.js';
 
 const config = loadConfig();
 const logger = createLogger(config);
 
-const app = createApp({ logger, readinessChecks: [] });
+const prisma = new PrismaClient();
+const promoterRepository = new PrismaPromoterRepository(prisma);
+const registerPromoter = new RegisterPromoter(promoterRepository);
+
+const app = createApp({
+  logger,
+  readinessChecks: [
+    {
+      name: 'database',
+      check: async () => {
+        await prisma.$queryRaw`SELECT 1`;
+      },
+    },
+  ],
+  registerRoutes: (expressApp) => {
+    expressApp.use('/promoters', createPromotersRouter({ registerPromoter }));
+  },
+});
 
 const server = app.listen(config.PORT, (err?: Error) => {
   if (err) {
