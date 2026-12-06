@@ -8,6 +8,7 @@ import { HttpReviewsClient } from '../adapters/clients/reviews-client.js';
 import { HttpTicketsClient } from '../adapters/clients/tickets-client.js';
 import { ResilientHttpClient } from '../adapters/clients/http-client.js';
 import { createApp } from '../adapters/http/app.js';
+import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
 import { loadConfig } from '../config.js';
@@ -18,6 +19,7 @@ import { createLogger } from '../shared/logger.js';
 const config = loadConfig();
 const logger = createLogger({ level: config.LOG_LEVEL, nodeEnv: config.NODE_ENV });
 
+const metrics = new ServiceMetrics();
 const prisma = createPrismaClient(config.DATABASE_URL);
 const events = new PrismaEventRepository(prisma); // queries (reads outside a transaction)
 const unitOfWork = new PrismaUnitOfWork(prisma); // commands (event + outbox in one transaction)
@@ -82,6 +84,7 @@ const app = createApp({
   // must not take the whole API (and the other Group 5-free endpoints) out of rotation.
   readinessChecks: [databaseReadinessCheck(prisma)],
   registerRoutes,
+  metrics,
   exposeErrors: config.NODE_ENV !== 'production',
 });
 

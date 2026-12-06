@@ -1,4 +1,5 @@
 import express, { type Express } from 'express';
+import type { ServiceMetrics } from '../observability/metrics.js';
 import type { Logger } from '../../shared/logger.js';
 import { identify } from './auth.js';
 import { errorHandler, notFoundHandler } from './problem.js';
@@ -16,10 +17,12 @@ export interface AppDeps {
   registerRoutes?: (app: Express) => void;
   /** Include error messages in 500 responses (never in production). */
   exposeErrors?: boolean;
+  /** When given, every request is recorded and `GET /metrics` is served. */
+  metrics?: ServiceMetrics;
 }
 
 export function createApp(deps: AppDeps): Express {
-  const { logger, readinessChecks = [], registerRoutes, exposeErrors = false } = deps;
+  const { logger, readinessChecks = [], registerRoutes, exposeErrors = false, metrics } = deps;
   const app = express();
   app.disable('x-powered-by');
 
@@ -32,6 +35,9 @@ export function createApp(deps: AppDeps): Express {
     const start = process.hrtime.bigint();
     res.on('finish', () => {
       const ms = Number(process.hrtime.bigint() - start) / 1e6;
+      // Route template (never the raw URL) keeps label cardinality bounded; read at finish time.
+      const route = req.route ? req.baseUrl + String(req.route.path) : 'unmatched';
+      metrics?.observeHttpRequest(req.method, route, res.statusCode, ms / 1000);
       log.info({ method: req.method, url: req.originalUrl, status: res.statusCode, ms }, 'request');
     });
     next();
@@ -56,6 +62,13 @@ export function createApp(deps: AppDeps): Express {
     const ok = checks.every((c) => c.status === 'ok');
     res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'unavailable', checks });
   });
+
+  if (metrics) {
+    app.get('/metrics', async (_req, res) => {
+      const { contentType, body } = await metrics.render();
+      res.type(contentType).send(body);
+    });
+  }
 
   // Mount feature routers here (e.g. app.use('/events', eventsRouter)).
   registerRoutes?.(app);
