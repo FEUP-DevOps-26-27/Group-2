@@ -32,6 +32,7 @@ const promoters = new HttpPromoterClient(
     baseUrl: config.PROMOTER_SERVICE_URL,
     timeoutMs: HttpPromoterClient.TIMEOUT_MS,
     logger,
+    metrics,
   }),
 );
 const places = new HttpPlacesClient(
@@ -40,6 +41,7 @@ const places = new HttpPlacesClient(
     baseUrl: config.PLACES_API_URL,
     timeoutMs: HttpPlacesClient.TIMEOUT_MS,
     logger,
+    metrics,
   }),
 );
 const tickets = new HttpTicketsClient(
@@ -48,6 +50,7 @@ const tickets = new HttpTicketsClient(
     baseUrl: config.TICKETS_API_URL,
     timeoutMs: HttpTicketsClient.TIMEOUT_MS,
     logger,
+    metrics,
   }),
 );
 const reviews = new HttpReviewsClient(
@@ -56,6 +59,7 @@ const reviews = new HttpReviewsClient(
     baseUrl: config.REVIEWS_API_URL,
     timeoutMs: HttpReviewsClient.TIMEOUT_MS,
     logger,
+    metrics,
   }),
 );
 const bookingFlow = new BookingFlow(places, logger);

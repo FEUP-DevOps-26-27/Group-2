@@ -1,6 +1,7 @@
 import CircuitBreaker from 'opossum';
 import { DependencyUnavailableError, type Dependency } from '../../application/errors.js';
 import type { Logger } from '../../shared/logger.js';
+import type { ServiceMetrics } from '../observability/metrics.js';
 import { REQUEST_ID_HEADER } from '../http/request-id.js';
 import { RequestContext } from '../http/request-context.js';
 
@@ -24,6 +25,7 @@ export interface HttpClientOptions {
   timeoutMs: number;
   breaker?: BreakerSettings;
   logger: Logger;
+  metrics?: ServiceMetrics;
 }
 
 export interface HttpRequest {
@@ -74,9 +76,23 @@ export class ResilientHttpClient implements HttpTransport {
       rollingCountTimeout: settings.rollingCountTimeoutMs,
     });
     const log = { dependency: this.dependency };
-    this.breaker.on('open', () => this.logger.warn(log, 'circuit breaker opened'));
-    this.breaker.on('halfOpen', () => this.logger.warn(log, 'circuit breaker half-open'));
-    this.breaker.on('close', () => this.logger.info(log, 'circuit breaker closed'));
+    const metrics = options.metrics;
+    metrics?.setBreakerState(this.dependency, 'closed');
+    this.breaker.on('open', () => {
+      metrics?.setBreakerState(this.dependency, 'open');
+      this.logger.warn(log, 'circuit breaker opened');
+    });
+    this.breaker.on('halfOpen', () => {
+      metrics?.setBreakerState(this.dependency, 'half-open');
+      this.logger.warn(log, 'circuit breaker half-open');
+    });
+    this.breaker.on('close', () => {
+      metrics?.setBreakerState(this.dependency, 'closed');
+      this.logger.info(log, 'circuit breaker closed');
+    });
+    this.breaker.on('success', () => metrics?.recordDependencyCall(this.dependency, 'success'));
+    this.breaker.on('failure', () => metrics?.recordDependencyCall(this.dependency, 'failure'));
+    this.breaker.on('reject', () => metrics?.recordDependencyCall(this.dependency, 'rejected'));
   }
 
   get state(): BreakerState {

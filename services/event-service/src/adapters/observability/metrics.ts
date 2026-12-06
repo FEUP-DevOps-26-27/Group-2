@@ -1,4 +1,6 @@
-import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
+import type { Dependency } from '../../application/errors.js';
+import type { BreakerState } from '../clients/http-client.js';
+import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 
 export type CallOutcome = 'success' | 'failure' | 'rejected';
 
@@ -8,11 +10,18 @@ export interface ServiceMetricsOptions {
 
 /** The service's Prometheus metrics. Each instance owns its registry (never the global one). */
 export class ServiceMetrics {
+  static readonly BREAKER_STATE_VALUES: Record<BreakerState, number> = {
+    closed: 0,
+    'half-open': 1,
+    open: 2,
+  };
   static readonly HTTP_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
 
   readonly registry = new Registry();
   private readonly httpRequests: Counter<'method' | 'route' | 'status_code'>;
   private readonly httpDuration: Histogram<'method' | 'route' | 'status_code'>;
+  private readonly breakerState: Gauge<'dependency'>;
+  private readonly dependencyCalls: Counter<'dependency' | 'outcome'>;
 
   constructor(options: ServiceMetricsOptions = {}) {
     const { collectDefaults = true } = options;
@@ -30,12 +39,32 @@ export class ServiceMetrics {
       buckets: ServiceMetrics.HTTP_BUCKETS,
       registers: [this.registry],
     });
+    this.breakerState = new Gauge({
+      name: 'circuit_breaker_state',
+      help: 'Circuit breaker state by dependency: closed 0, half-open 1, open 2',
+      labelNames: ['dependency'],
+      registers: [this.registry],
+    });
+    this.dependencyCalls = new Counter({
+      name: 'dependency_calls_total',
+      help: 'Calls to a dependency by outcome (success, failure, rejected by an open circuit)',
+      labelNames: ['dependency', 'outcome'],
+      registers: [this.registry],
+    });
   }
 
   observeHttpRequest(method: string, route: string, status: number, seconds: number): void {
     const labels = { method, route, status_code: String(status) };
     this.httpRequests.inc(labels);
     this.httpDuration.observe(labels, seconds);
+  }
+
+  setBreakerState(dependency: Dependency, state: BreakerState): void {
+    this.breakerState.set({ dependency }, ServiceMetrics.BREAKER_STATE_VALUES[state]);
+  }
+
+  recordDependencyCall(dependency: Dependency, outcome: CallOutcome): void {
+    this.dependencyCalls.inc({ dependency, outcome });
   }
 
   async render(): Promise<{ contentType: string; body: string }> {
