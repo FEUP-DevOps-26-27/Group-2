@@ -14,6 +14,7 @@ import { HandleBookingCancelled } from '../application/commands/handle-booking-c
 import { IntegrationEventMapper } from '../application/integration-events.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../shared/logger.js';
+import { shutdownTelemetry } from './telemetry.js';
 
 // Composition root of the worker (ADR 0003): the outbox relay, the "Event Ends" job and the
 // BookingCancelled consumer. Run exactly one replica.
@@ -95,6 +96,7 @@ function shutdown(signal: string): void {
       });
       await connection.close();
       await prisma.$disconnect();
+      await shutdownTelemetry();
     } catch (err) {
       failed = true;
       logger.error({ err }, 'error while shutting down');

@@ -14,6 +14,7 @@ import { IntegrationEventMapper } from '../application/integration-events.js';
 import { PlaceCopyRefresh } from '../application/place-copy-refresh.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../shared/logger.js';
+import { shutdownTelemetry } from './telemetry.js';
 
 // Composition root: builds the adapters, hands them to the use cases, mounts the routers.
 
@@ -109,7 +110,10 @@ function shutdown(signal: string): void {
   }, 10_000);
   timer.unref();
   server.close((err) => {
-    void prisma.$disconnect().finally(() => process.exit(err ? 1 : 0));
+    void prisma
+      .$disconnect()
+      .then(() => shutdownTelemetry())
+      .finally(() => process.exit(err ? 1 : 0));
   });
 }
 

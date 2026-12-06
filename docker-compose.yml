@@ -49,7 +49,7 @@ services:
       context: .
       dockerfile: services/event-service/Dockerfile
     image: group2-event-service
-    command: ['node', 'dist/main/api.js']
+    command: ['node', '--import', './dist/main/telemetry.js', 'dist/main/api.js']
     ports:
       - '${EVENT_PORT:-3002}:3002'
     environment: &event-env
@@ -82,7 +82,7 @@ services:
   # Same image as event-api, different entrypoint: outbox relay, Event Ends job, consumers.
   event-worker:
     image: group2-event-service
-    command: ['node', 'dist/main/worker.js']
+    command: ['node', '--import', './dist/main/telemetry.js', 'dist/main/worker.js']
     environment: *event-env
     depends_on:
       event-migrate:

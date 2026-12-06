@@ -12,6 +12,10 @@ const envSchema = z.object({
   PLACES_API_URL: z.url(),
   TICKETS_API_URL: z.url(),
   REVIEWS_API_URL: z.url(),
+
+  // Tracing is off unless the OTLP endpoint is set (an empty value counts as unset).
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
+  OTEL_SERVICE_NAME: z.string().min(1).optional(),
 });
 
 export type Config = z.infer<typeof envSchema>;
