@@ -4,6 +4,7 @@ import { pino } from 'pino';
 import { afterEach, beforeEach, expect, inject, it } from 'vitest';
 import { eventPublishedMessageSchema } from '@group2/contracts';
 import { createPrismaClient } from '../../../src/adapters/db/prisma-client.js';
+import { ServiceMetrics } from '../../../src/adapters/observability/metrics.js';
 import { OutboxRelay } from '../../../src/adapters/messaging/outbox-relay.js';
 import {
   BrokerUnavailableError,
@@ -181,6 +182,34 @@ describeDb('OutboxRelay', () => {
     } finally {
       await secondPrisma.$disconnect();
     }
+  });
+
+  it('counts published and failed publishes', async () => {
+    await insertRow(ids.m1, at(1));
+    await insertRow(ids.m2, at(2));
+    await insertRow(ids.m3, at(3));
+    const metrics = new ServiceMetrics({ collectDefaults: false });
+    const publisher = new FakePublisher(new Set([ids.m2]));
+
+    await new OutboxRelay(testPrisma(), publisher, logger, () => T, metrics).relayOnce();
+
+    const { body } = await metrics.render();
+    expect(body).toContain('outbox_publish_total{outcome="published"} 2');
+    expect(body).toContain('outbox_publish_total{outcome="failed"} 1');
+  });
+
+  it('backlog gauge reads pending rows', async () => {
+    await insertRow(ids.m1, at(1));
+    await insertRow(ids.m2, at(2));
+    await insertRow(ids.m3, at(3));
+    await insertRow('00000000-0000-4000-8000-000000000004', at(4), { publishedAt: at(5) });
+    const metrics = new ServiceMetrics({ collectDefaults: false });
+
+    metrics.trackOutboxBacklog(() =>
+      testPrisma().outboxMessage.count({ where: { publishedAt: null } }),
+    );
+
+    expect((await metrics.render()).body).toContain('outbox_pending_messages 3');
   });
 });
 

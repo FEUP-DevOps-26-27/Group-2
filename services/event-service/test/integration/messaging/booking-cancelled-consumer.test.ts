@@ -8,6 +8,7 @@ import {
   BookingCancelledConsumer,
   type BookingCancelledHandler,
 } from '../../../src/adapters/messaging/booking-cancelled-consumer.js';
+import { ServiceMetrics } from '../../../src/adapters/observability/metrics.js';
 import { RabbitConnection } from '../../../src/adapters/messaging/rabbit-connection.js';
 import { TOPOLOGY } from '../../../src/adapters/messaging/topology.js';
 import { HandleBookingCancelled } from '../../../src/application/commands/handle-booking-cancelled.js';
@@ -47,13 +48,16 @@ const connections: RabbitConnection[] = [];
 let raw: ChannelModel | undefined;
 let channel: Channel;
 
-async function startConsumer(handler: BookingCancelledHandler): Promise<void> {
+async function startConsumer(
+  handler: BookingCancelledHandler,
+  metrics?: ServiceMetrics,
+): Promise<void> {
   const connection = new RabbitConnection(inject('brokerUrl'), logger, {
     initialMs: 50,
     maxMs: 200,
   });
   connections.push(connection);
-  new BookingCancelledConsumer(connection, handler, logger).register();
+  new BookingCancelledConsumer(connection, handler, logger, metrics).register();
   connection.start();
   await waitFor(() => connection.isConnected(), 15_000);
 }
@@ -168,5 +172,53 @@ describeBroker('BookingCancelledConsumer', () => {
     );
     expect(await prisma.outboxMessage.count({ where: { type: 'EventCancelled' } })).toBe(1);
     expect(await prisma.processedMessage.count()).toBe(1);
+  });
+
+  it('counts outcomes', async () => {
+    const metrics = new ServiceMetrics({ collectDefaults: false });
+    const seen = new Set<string>();
+    await startConsumer(
+      {
+        execute: async (input) => {
+          const duplicate = seen.has(input.messageId);
+          seen.add(input.messageId);
+          return duplicate ? 'duplicate' : 'cancelled';
+        },
+      },
+      metrics,
+    );
+    const message = validMessage('b1');
+
+    send(message);
+    await waitFor(async () => (await metrics.render()).body.includes('outcome="cancelled"'));
+    send(message);
+    send({ type: 'BookingCancelled' });
+
+    const queue = `queue="${TOPOLOGY.bookingCancelledQueue}"`;
+    await waitFor(async () => (await metrics.render()).body.includes('outcome="invalid"'));
+    await waitFor(async () => (await metrics.render()).body.includes('outcome="duplicate"'));
+    const { body } = await metrics.render();
+    expect(body).toContain(`messages_consumed_total{${queue},outcome="cancelled"} 1`);
+    expect(body).toContain(`messages_consumed_total{${queue},outcome="duplicate"} 1`);
+    expect(body).toContain(`messages_consumed_total{${queue},outcome="invalid"} 1`);
+  });
+
+  it('counts a handler failure per attempt', async () => {
+    const metrics = new ServiceMetrics({ collectDefaults: false });
+    await startConsumer(
+      {
+        execute: async () => {
+          throw new Error('database unavailable');
+        },
+      },
+      metrics,
+    );
+
+    send(validMessage('b1'));
+
+    await waitFor(async () => (await count(TOPOLOGY.bookingCancelledDlq)) === 1);
+    expect((await metrics.render()).body).toContain(
+      `messages_consumed_total{queue="${TOPOLOGY.bookingCancelledQueue}",outcome="failed"} 2`,
+    );
   });
 });

@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import type { ServiceMetrics } from '../observability/metrics.js';
 import type { Logger } from '../../shared/logger.js';
 import { BrokerUnavailableError } from './rabbit-connection.js';
 import type { MessagePublisher } from './rabbit-publisher.js';
@@ -34,6 +35,7 @@ export class OutboxRelay {
     private readonly publisher: MessagePublisher,
     private readonly logger: Logger,
     private readonly clock: () => Date = () => new Date(),
+    private readonly metrics?: ServiceMetrics,
   ) {}
 
   async relayOnce(): Promise<RelayResult> {
@@ -59,6 +61,7 @@ export class OutboxRelay {
             });
             await tx.outboxMessage.update({ where: { id: row.id }, data: { publishedAt: now } });
             result.published += 1;
+            this.metrics?.recordOutboxPublish('published');
           } catch (err) {
             if (err instanceof BrokerUnavailableError) {
               // Not this row's fault: leave it untouched and stop; the next poll retries.
@@ -83,6 +86,7 @@ export class OutboxRelay {
               'Outbox publish failed; will retry',
             );
             result.failed += 1;
+            this.metrics?.recordOutboxPublish('failed');
           }
         }
         return result;

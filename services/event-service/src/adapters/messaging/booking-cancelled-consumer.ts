@@ -1,6 +1,7 @@
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { bookingCancelledMessageSchema } from '@group2/contracts';
 import type { BookingCancelledInput } from '../../application/commands/handle-booking-cancelled.js';
+import type { ServiceMetrics } from '../observability/metrics.js';
 import type { Logger } from '../../shared/logger.js';
 import type { RabbitConnection } from './rabbit-connection.js';
 import { TOPOLOGY } from './topology.js';
@@ -22,6 +23,7 @@ export class BookingCancelledConsumer {
     private readonly connection: RabbitConnection,
     private readonly handler: BookingCancelledHandler,
     private readonly logger: Logger,
+    private readonly metrics?: ServiceMetrics,
   ) {}
 
   register(): void {
@@ -42,6 +44,10 @@ export class BookingCancelledConsumer {
     }
   }
 
+  private recordOutcome(outcome: string): void {
+    this.metrics?.recordConsumed(TOPOLOGY.bookingCancelledQueue, outcome);
+  }
+
   private async process(channel: Channel, msg: ConsumeMessage): Promise<void> {
     let json: unknown;
     try {
@@ -49,6 +55,7 @@ export class BookingCancelledConsumer {
     } catch {
       this.logger.warn('BookingCancelled body is not valid JSON, dead-lettering');
       channel.nack(msg, false, false);
+      this.recordOutcome('invalid');
       return;
     }
     const parsed = bookingCancelledMessageSchema.safeParse(json);
@@ -58,6 +65,7 @@ export class BookingCancelledConsumer {
         'BookingCancelled does not match the contract, dead-lettering',
       );
       channel.nack(msg, false, false);
+      this.recordOutcome('invalid');
       return;
     }
 
@@ -76,9 +84,11 @@ export class BookingCancelledConsumer {
         'BookingCancelled handler failed',
       );
       channel.nack(msg, false, requeue);
+      this.recordOutcome('failed');
       return;
     }
     channel.ack(msg);
+    this.recordOutcome(typeof result === 'string' ? result : 'handled');
     this.logger.info(
       { messageId, bookingId: payload.bookingId, result },
       'BookingCancelled handled',

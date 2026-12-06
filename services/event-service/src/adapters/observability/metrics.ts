@@ -24,6 +24,8 @@ export class ServiceMetrics implements FallbackRecorder {
   private readonly breakerState: Gauge<'dependency'>;
   private readonly dependencyCalls: Counter<'dependency' | 'outcome'>;
   private readonly fallbacks: Counter<'dependency' | 'fallback'>;
+  private readonly outboxPublishes: Counter<'outcome'>;
+  private readonly consumed: Counter<'queue' | 'outcome'>;
 
   constructor(options: ServiceMetricsOptions = {}) {
     const { collectDefaults = true } = options;
@@ -59,6 +61,18 @@ export class ServiceMetrics implements FallbackRecorder {
       labelNames: ['dependency', 'fallback'],
       registers: [this.registry],
     });
+    this.outboxPublishes = new Counter({
+      name: 'outbox_publish_total',
+      help: 'Outbox publish attempts by outcome (published, failed)',
+      labelNames: ['outcome'],
+      registers: [this.registry],
+    });
+    this.consumed = new Counter({
+      name: 'messages_consumed_total',
+      help: 'Consumed messages by queue and outcome',
+      labelNames: ['queue', 'outcome'],
+      registers: [this.registry],
+    });
   }
 
   observeHttpRequest(method: string, route: string, status: number, seconds: number): void {
@@ -77,6 +91,26 @@ export class ServiceMetrics implements FallbackRecorder {
 
   recordFallback(dependency: Dependency, fallback: string): void {
     this.fallbacks.inc({ dependency, fallback });
+  }
+
+  recordOutboxPublish(outcome: 'published' | 'failed'): void {
+    this.outboxPublishes.inc({ outcome });
+  }
+
+  /** Exposes the number of unpublished outbox rows, read at each scrape. */
+  trackOutboxBacklog(count: () => Promise<number>): void {
+    new Gauge({
+      name: 'outbox_pending_messages',
+      help: 'Outbox rows not yet published',
+      registers: [this.registry],
+      async collect() {
+        this.set(await count());
+      },
+    });
+  }
+
+  recordConsumed(queue: string, outcome: string): void {
+    this.consumed.inc({ queue, outcome });
   }
 
   async render(): Promise<{ contentType: string; body: string }> {
