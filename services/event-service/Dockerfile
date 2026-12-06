@@ -3,6 +3,7 @@ FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/
+COPY mocks/package.json mocks/
 COPY services/event-service/package.json services/event-service/
 RUN npm ci --workspace=@group2/event-service --include-workspace-root
 
@@ -11,10 +12,16 @@ COPY packages/contracts packages/contracts
 COPY services/event-service services/event-service
 RUN npm run build -w @group2/contracts && npm run build -w @group2/event-service
 
+# One-off migration job (compose service `event-migrate`): needs the Prisma CLI (dev dependency).
+FROM build AS migrate
+WORKDIR /app/services/event-service
+CMD ["npx", "prisma", "migrate", "deploy"]
+
 FROM node:24-alpine AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/contracts/package.json packages/contracts/
+COPY mocks/package.json mocks/
 COPY services/event-service/package.json services/event-service/
 RUN npm ci --omit=dev --workspace=@group2/event-service
 
@@ -31,5 +38,5 @@ USER node
 EXPOSE 3002
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://localhost:'+(process.env.PORT||3002)+'/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-# The worker uses the same image: compose overrides the command with `node dist/main/worker.js`.
-CMD ["node", "dist/main/api.js"]
+# The worker uses the same image: compose overrides the command with `node --import ./dist/main/telemetry.js dist/main/worker.js`.
+CMD ["node", "--import", "./dist/main/telemetry.js", "dist/main/api.js"]

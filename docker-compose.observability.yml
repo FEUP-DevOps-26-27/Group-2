@@ -1,0 +1,81 @@
+# Opt-in observability stack. Use together with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.observability.yml up
+# Local demo only: anonymous Grafana access, default admin credentials.
+
+services:
+  event-api:
+    environment:
+      OTEL_SERVICE_NAME: event-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+
+  event-worker:
+    environment:
+      OTEL_SERVICE_NAME: event-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - '${PROMETHEUS_PORT:-9090}:9090'
+
+  tempo:
+    image: grafana/tempo:2.10.0
+    command: ['-config.file=/etc/tempo/tempo.yaml']
+    volumes:
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - '${TEMPO_PORT:-3200}:3200'
+      - '${OTLP_PORT:-4318}:4318' # OTLP/HTTP, for a service run outside Compose
+
+  loki:
+    image: grafana/loki:3.7.0
+    command: ['-config.file=/etc/loki/local-config.yaml']
+    volumes:
+      - loki-data:/loki
+    ports:
+      - '${LOKI_PORT:-3100}:3100'
+
+  # Collects the logs of event-api, event-worker and mocks through the Docker socket.
+  alloy:
+    image: grafana/alloy:v1.16.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:13.2.7
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - '${GRAFANA_PORT:-3000}:3000'
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
+volumes:
+  prometheus-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

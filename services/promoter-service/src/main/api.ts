@@ -1,4 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+
+import { PrismaClient } from '../generated/prisma/client.js';
 
 import { PrismaPromoterRepository } from '../adapters/db/prisma-promoter-repository.js';
 import { createApp } from '../adapters/http/app.js';
@@ -10,7 +12,9 @@ import { createLogger } from '../shared/logger.js';
 const config = loadConfig();
 const logger = createLogger(config);
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: config.DATABASE_URL ?? '' }),
+});
 const promoterRepository = new PrismaPromoterRepository(prisma);
 const registerPromoter = new RegisterPromoter(promoterRepository);
 

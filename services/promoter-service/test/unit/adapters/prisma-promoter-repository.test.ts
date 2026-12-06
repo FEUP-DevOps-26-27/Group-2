@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PrismaPromoterRepository } from '../../../src/adapters/db/prisma-promoter-repository.js';

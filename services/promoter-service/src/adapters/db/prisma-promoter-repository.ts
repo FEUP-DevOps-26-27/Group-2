@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../../generated/prisma/client.js';
 
 import type { PromoterRepository } from '../../application/ports/promoter-repository.js';
 import { Promoter } from '../../domain/promoter.js';

@@ -35,7 +35,7 @@ WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=prod-deps /app/services/promoter-service ./services/promoter-service
 COPY --from=build /app/services/promoter-service/dist ./services/promoter-service/dist
-COPY --from=build /app/services/promoter-service/node_modules/.prisma ./services/promoter-service/node_modules/.prisma
+#COPY --from=build /app/services/promoter-service/node_modules/.prisma ./services/promoter-service/node_modules/.prisma
 COPY --from=build /app/services/promoter-service/prisma ./services/promoter-service/prisma
 WORKDIR /app/services/promoter-service
 USER node

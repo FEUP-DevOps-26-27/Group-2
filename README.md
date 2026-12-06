@@ -19,6 +19,7 @@ Design and rationale: [docs/2026-11-28-codebase-organization-design.md](docs/202
 ├─ docs/                   design doc and spec
 ├─ .github/                CI workflow, issue and PR templates
 ├─ docker-compose.yml      both services, two Postgres instances, broker
+├─ docker-compose.observability.yml  opt-in Prometheus, Tempo, Loki, Alloy, Grafana (see observability/)
 ├─ vitest.shared.ts        shared test and coverage config (threshold lives here)
 └─ tsconfig.base.json, eslint.config.mjs, .prettierrc.json
 ```
@@ -39,6 +40,8 @@ docker compose up --build
 # or develop one service locally:
 npm run dev -w services/event-service
 ```
+
+Observability (metrics, traces, logs in Grafana) is opt-in: `docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build`, see [observability/README.md](observability/README.md).
 
 Dockerfiles are built with the repo root as context: `docker build -f services/<name>/Dockerfile .`.
 

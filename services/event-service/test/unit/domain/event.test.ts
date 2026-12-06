@@ -457,12 +457,21 @@ describe('persistence', () => {
     expect(() => Event.fromSnapshot(corrupt)).toThrow(/must have a booked place/);
   });
 
-  it('refreshPlaceCopy updates the copy, and does nothing without a place', () => {
+  it('refreshPlaceCopy updates the copy and says whether it changed', () => {
     const e = booked();
-    e.refreshPlaceCopy({ name: 'Coliseu Porto', city: 'Porto' });
+    const placeId = e.booking!.placeId;
+    expect(e.refreshPlaceCopy({ placeId, name: 'Coliseu Porto', city: 'Porto' })).toBe(true);
     expect(e.booking?.placeName).toBe('Coliseu Porto');
+    expect(e.refreshPlaceCopy({ placeId, name: 'Coliseu Porto', city: 'Porto' })).toBe(false);
+  });
+
+  it('refreshPlaceCopy ignores a venue that is not the booked place, and does nothing without a place', () => {
+    const e = booked();
+    const before = e.booking;
+    expect(e.refreshPlaceCopy({ placeId: 'other-venue', name: 'x', city: 'y' })).toBe(false);
+    expect(e.booking).toBe(before);
     const d = draft();
-    d.refreshPlaceCopy({ name: 'x', city: 'y' });
+    expect(d.refreshPlaceCopy({ placeId: 'any', name: 'x', city: 'y' })).toBe(false);
     expect(d.booking).toBeNull();
   });
 });

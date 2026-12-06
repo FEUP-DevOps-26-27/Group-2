@@ -27,6 +27,7 @@ One file per spec operation, kebab-case. `ports.ts` holds the interfaces that ad
 
 ## Rules
 
+- Owner reads call `placeCopyRefresh.refresh(event)` / `refreshAll(events)` before mapping the response; public reads never call Places. If Places is down the stored copy is returned (fallback).
 - The Rebooking flow is written once and reused by book-place, update-event and postpone-event.
 - Transactional outbox: state change and the outbox row are written in the same DB transaction; the worker
   relays outbox rows to the broker. Never publish to the broker directly from a use case.
