@@ -6,6 +6,8 @@ export interface PublishableMessage {
   type: string;
   routingKey: string;
   body: unknown;
+  /** Extra AMQP headers, e.g. the W3C `traceparent`. */
+  headers?: Record<string, string>;
 }
 
 export interface MessagePublisher {
@@ -38,6 +40,7 @@ export class RabbitPublisher implements MessagePublisher {
           contentType: 'application/json',
           messageId: message.messageId,
           type: message.type,
+          headers: message.headers,
         },
         (error) => {
           clearTimeout(timer);

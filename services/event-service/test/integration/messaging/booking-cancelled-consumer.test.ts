@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { connect, type Channel, type ChannelModel } from 'amqplib';
+import { trace } from '@opentelemetry/api';
 import { pino } from 'pino';
 import { afterEach, beforeEach, expect, inject, it } from 'vitest';
 import { PrismaEventRepository } from '../../../src/adapters/db/prisma-event-repository.js';
@@ -16,6 +17,9 @@ import { IntegrationEventMapper } from '../../../src/application/integration-eve
 import { describeBroker } from '../../support/broker.js';
 import { testPrisma, truncateAll } from '../../support/db.js';
 import { anEvent } from '../../support/events.js';
+import { installTestTracing } from '../../support/tracing.js';
+
+installTestTracing();
 
 const logger = pino({ level: 'silent' });
 
@@ -62,12 +66,12 @@ async function startConsumer(
   await waitFor(() => connection.isConnected(), 15_000);
 }
 
-const send = (body: unknown) =>
+const send = (body: unknown, headers?: Record<string, string>) =>
   channel.publish(
     TOPOLOGY.placesExchange,
     'BookingCancelled',
     Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)),
-    { persistent: true },
+    { persistent: true, headers },
   );
 
 const count = async (queue: string) => (await channel.checkQueue(queue)).messageCount;
@@ -220,5 +224,34 @@ describeBroker('BookingCancelledConsumer', () => {
     expect((await metrics.render()).body).toContain(
       `messages_consumed_total{queue="${TOPOLOGY.bookingCancelledQueue}",outcome="failed"} 2`,
     );
+  });
+
+  it("the handler runs inside a span continuing the message's trace", async () => {
+    const traceId = '0af7651916cd43dd8448eb211c80319c';
+    const seen: (string | undefined)[] = [];
+    await startConsumer({
+      execute: async () => {
+        seen.push(trace.getActiveSpan()?.spanContext().traceId);
+      },
+    });
+
+    send(validMessage('b1'), { traceparent: `00-${traceId}-b7ad6b7169203331-01` });
+
+    await waitFor(() => seen.length === 1);
+    expect(seen).toEqual([traceId]);
+  });
+
+  it('a malformed traceparent does not stop the message from being handled', async () => {
+    let calls = 0;
+    await startConsumer({
+      execute: async () => {
+        calls += 1;
+      },
+    });
+
+    send(validMessage('b1'), { traceparent: 'garbage' });
+
+    await waitFor(() => calls === 1);
+    expect(await count(TOPOLOGY.bookingCancelledDlq)).toBe(0);
   });
 });

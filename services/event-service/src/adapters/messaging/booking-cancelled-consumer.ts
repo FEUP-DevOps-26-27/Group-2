@@ -3,6 +3,7 @@ import { bookingCancelledMessageSchema } from '@group2/contracts';
 import type { BookingCancelledInput } from '../../application/commands/handle-booking-cancelled.js';
 import type { ServiceMetrics } from '../observability/metrics.js';
 import type { Logger } from '../../shared/logger.js';
+import { MessageTracing } from '../observability/tracing.js';
 import type { RabbitConnection } from './rabbit-connection.js';
 import { TOPOLOGY } from './topology.js';
 
@@ -37,7 +38,9 @@ export class BookingCancelledConsumer {
 
   private async onMessage(channel: Channel, msg: ConsumeMessage): Promise<void> {
     try {
-      await this.process(channel, msg);
+      await MessageTracing.consumeSpan(msg.properties.headers, 'BookingCancelled', () =>
+        this.process(channel, msg),
+      );
     } catch (error) {
       // ack/nack throw only when the channel is already closed; the broker redelivers.
       this.logger.warn({ err: error }, 'could not settle BookingCancelled delivery');

@@ -1,6 +1,7 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import type { ServiceMetrics } from '../observability/metrics.js';
 import type { Logger } from '../../shared/logger.js';
+import { MessageTracing, type TraceCarrier } from '../observability/tracing.js';
 import { BrokerUnavailableError } from './rabbit-connection.js';
 import type { MessagePublisher } from './rabbit-publisher.js';
 
@@ -15,6 +16,7 @@ interface PendingRow {
   routing_key: string;
   payload: unknown;
   attempts: number;
+  trace_context: TraceCarrier | null;
 }
 
 const MAX_ERROR_LENGTH = 1_000;
@@ -43,7 +45,7 @@ export class OutboxRelay {
       async (tx) => {
         const now = this.clock();
         const rows = await tx.$queryRaw<PendingRow[]>`
-          SELECT id, type, routing_key, payload, attempts
+          SELECT id, type, routing_key, payload, attempts, trace_context
           FROM outbox
           WHERE published_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= ${now})
           ORDER BY occurred_at
@@ -53,12 +55,15 @@ export class OutboxRelay {
         const result: RelayResult = { published: 0, failed: 0 };
         for (const row of rows) {
           try {
-            await this.publisher.publish({
-              messageId: row.id,
-              type: row.type,
-              routingKey: row.routing_key,
-              body: row.payload,
-            });
+            await MessageTracing.publishSpan(row.trace_context, row.type, (headers) =>
+              this.publisher.publish({
+                messageId: row.id,
+                type: row.type,
+                routingKey: row.routing_key,
+                body: row.payload,
+                headers,
+              }),
+            );
             await tx.outboxMessage.update({ where: { id: row.id }, data: { publishedAt: now } });
             result.published += 1;
             this.metrics?.recordOutboxPublish('published');

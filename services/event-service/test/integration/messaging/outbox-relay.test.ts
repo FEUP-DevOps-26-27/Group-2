@@ -15,8 +15,13 @@ import {
   type MessagePublisher,
   type PublishableMessage,
 } from '../../../src/adapters/messaging/rabbit-publisher.js';
+import { trace } from '@opentelemetry/api';
+import { PrismaUnitOfWork } from '../../../src/adapters/db/prisma-unit-of-work.js';
 import { describeBroker } from '../../support/broker.js';
 import { describeDb, testPrisma, truncateAll } from '../../support/db.js';
+import { installTestTracing } from '../../support/tracing.js';
+
+installTestTracing();
 
 const logger = pino({ level: 'silent' });
 const T = new Date('2026-12-05T12:00:00.000Z');
@@ -218,6 +223,29 @@ afterEach(async () => {
   await Promise.all(connections.splice(0).map((c) => c.close()));
 });
 
+async function startedConnection(): Promise<RabbitConnection> {
+  const connection = new RabbitConnection(inject('brokerUrl'), logger, {
+    initialMs: 50,
+    maxMs: 200,
+  });
+  connections.push(connection);
+  connection.start();
+  const deadline = Date.now() + 15_000;
+  while (!connection.isConnected()) {
+    if (Date.now() > deadline) throw new Error('broker connection timed out');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return connection;
+}
+
+async function waitForReceived(received: ConsumeMessage[]): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (received.length < 1) {
+    if (Date.now() > deadline) throw new Error('message not received');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 describeBroker('OutboxRelay with RabbitMQ', () => {
   beforeEach(() => truncateAll(testPrisma()));
 
@@ -281,6 +309,91 @@ describeBroker('OutboxRelay with RabbitMQ', () => {
       const parsed = eventPublishedMessageSchema.parse(JSON.parse(received[0]!.content.toString()));
       expect(parsed.messageId).toBe(messageId);
       expect(received[0]!.properties.messageId).toBe(messageId);
+    } finally {
+      await raw.close().catch(() => undefined);
+    }
+  });
+
+  it('the published message continues the trace of the request that wrote the row', async () => {
+    const connection = await startedConnection();
+    const raw = await connect(inject('brokerUrl'));
+    try {
+      const channel = await raw.createChannel();
+      const queue = `test.${randomUUID()}`;
+      await channel.assertQueue(queue, { autoDelete: true });
+      await channel.bindQueue(queue, 'events', 'EventPublished');
+      const received: ConsumeMessage[] = [];
+      await channel.consume(queue, (m) => m && received.push(m), { noAck: true });
+
+      const messageId = randomUUID();
+      let traceId = '';
+      await trace.getTracer('test').startActiveSpan('request', async (span) => {
+        traceId = span.spanContext().traceId;
+        await new PrismaUnitOfWork(testPrisma()).run((tx) =>
+          tx.outbox.add([
+            {
+              messageId,
+              type: 'EventPublished',
+              routingKey: 'EventPublished',
+              payload: { messageId },
+              occurredAt: T,
+            },
+          ]),
+        );
+        span.end();
+      });
+
+      await new OutboxRelay(
+        testPrisma(),
+        new RabbitPublisher(connection),
+        logger,
+        () => T,
+      ).relayOnce();
+
+      await waitForReceived(received);
+      expect(String(received[0]!.properties.headers?.traceparent)).toContain(traceId);
+    } finally {
+      await raw.close().catch(() => undefined);
+    }
+  });
+
+  it('relays a row without trace context', async () => {
+    const connection = await startedConnection();
+    const raw = await connect(inject('brokerUrl'));
+    try {
+      const channel = await raw.createChannel();
+      const queue = `test.${randomUUID()}`;
+      await channel.assertQueue(queue, { autoDelete: true });
+      await channel.bindQueue(queue, 'events', 'EventPublished');
+      const received: ConsumeMessage[] = [];
+      await channel.consume(queue, (m) => m && received.push(m), { noAck: true });
+
+      const messageId = randomUUID();
+      await new PrismaUnitOfWork(testPrisma()).run((tx) =>
+        tx.outbox.add([
+          {
+            messageId,
+            type: 'EventPublished',
+            routingKey: 'EventPublished',
+            payload: { messageId },
+            occurredAt: T,
+          },
+        ]),
+      );
+      const stored = await testPrisma().$queryRaw<{ trace_context: unknown }[]>`
+        SELECT trace_context FROM outbox WHERE id = ${messageId}::uuid`;
+      expect(stored[0]?.trace_context).toBeNull();
+
+      await new OutboxRelay(
+        testPrisma(),
+        new RabbitPublisher(connection),
+        logger,
+        () => T,
+      ).relayOnce();
+
+      await waitForReceived(received);
+      expect(received[0]!.properties.headers?.traceparent).toBeUndefined();
+      expect((await row(messageId)).publishedAt).toEqual(T);
     } finally {
       await raw.close().catch(() => undefined);
     }
