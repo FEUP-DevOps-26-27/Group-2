@@ -31,7 +31,7 @@ if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
       }),
       new express.ExpressInstrumentation(),
       new undici.UndiciInstrumentation(),
-      new pg.PgInstrumentation(),
+      new pg.PgInstrumentation({ requireParentSpan: true }),
       new pino.PinoInstrumentation({ disableLogSending: true }),
     ],
   });
