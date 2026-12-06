@@ -144,6 +144,9 @@ describe('Venue and PlaceBooking', () => {
     const b = PlaceBooking.forVenue(venue, 'r1');
     expect(b.isAt('v1')).toBe(true);
     expect(b.hasReservation('r1')).toBe(true);
+    expect(b.hasPlaceCopyOf({ placeId: 'v1', name: b.placeName, city: b.city })).toBe(true);
+    expect(b.hasPlaceCopyOf({ placeId: 'v1', name: 'other', city: b.city })).toBe(false);
+    expect(b.hasPlaceCopyOf({ placeId: 'v2', name: b.placeName, city: b.city })).toBe(false);
     const rebooked = b.withReservation('r2');
     expect(rebooked.reservationId).toBe('r2');
     expect(b.reservationId).toBe('r1');

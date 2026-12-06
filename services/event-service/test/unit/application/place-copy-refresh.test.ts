@@ -45,16 +45,14 @@ class FakePlacesClient implements PlacesClient {
   }
 }
 
-/** In-memory store with the reload-then-update shape of the real unit of work. */
+/** In-memory unit of work recording the updates. */
 class FakeUnitOfWork implements UnitOfWork {
-  readonly stored = new Map<string, Event>();
   readonly updates: Event[] = [];
   updateError: Error | null = null;
 
   run<T>(work: (tx: TransactionContext) => Promise<T>): Promise<T> {
     const tx = {
       events: {
-        findById: (id: string) => Promise.resolve(this.stored.get(id) ?? null),
         update: (event: Event) => {
           if (this.updateError) return Promise.reject(this.updateError);
           this.updates.push(event);
@@ -93,11 +91,9 @@ describe('PlaceCopyRefresh', () => {
   let logger: SpyLogger;
   let refresh: PlaceCopyRefresh;
 
-  /** An event booked at `placeId` with the stored copy Coliseu / Porto, also stored in the unit of work. */
+  /** An event booked at `placeId` with the stored copy Coliseu / Porto. */
   function stored(placeId = 'venue-1'): Event {
-    const event = anEvent({ placeId, placeName: 'Coliseu', city: 'Porto' });
-    unitOfWork.stored.set(event.eventId, anEvent(event.toSnapshot()));
-    return event;
+    return anEvent({ placeId, placeName: 'Coliseu', city: 'Porto' });
   }
 
   beforeEach(() => {
@@ -166,6 +162,7 @@ describe('PlaceCopyRefresh', () => {
     const event = stored();
 
     await expect(refresh.refresh(event)).resolves.toBe(event);
+    expect(event.booking?.placeName).toBe('Coliseu');
   });
 
   it('another save error propagates', async () => {
@@ -175,12 +172,14 @@ describe('PlaceCopyRefresh', () => {
     await expect(refresh.refresh(stored())).rejects.toThrow('db down');
   });
 
-  it('the event vanished before the reload: returns the loaded event', async () => {
-    places.venues.set('venue-1', venue('venue-1', 'Coliseu Novo', 'Matosinhos'));
+  it('a venue that is not the booked place: no write', async () => {
+    places.venues.set('venue-1', venue('venue-other', 'Coliseu Novo', 'Matosinhos'));
     const event = stored();
-    unitOfWork.stored.clear();
 
     await expect(refresh.refresh(event)).resolves.toBe(event);
+
+    expect(unitOfWork.updates).toEqual([]);
+    expect(event.booking?.placeName).toBe('Coliseu');
   });
 
   it('refreshAll fetches each placeId once and keeps order', async () => {

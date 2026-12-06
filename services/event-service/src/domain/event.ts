@@ -273,11 +273,17 @@ export class Event {
     this._booking = PlaceBooking.forVenue(venue, reservationId);
   }
 
-  /** Refreshes the copy of the place name and city (on booking, publication, owner reads). */
-  refreshPlaceCopy(venue: Pick<Venue, 'name' | 'city'>): void {
-    if (this._booking) {
-      this._booking = this._booking.withPlaceCopyFrom(venue);
+  /**
+   * Refreshes the copy of the place name and city (owner reads). Returns whether the copy changed.
+   * A venue that is not the booked place (for example after a concurrent Rebooking) is ignored.
+   */
+  refreshPlaceCopy(venue: Pick<Venue, 'placeId' | 'name' | 'city'>): boolean {
+    const booking = this._booking;
+    if (booking === null || !booking.isAt(venue.placeId) || booking.hasPlaceCopyOf(venue)) {
+      return false;
     }
+    this._booking = booking.withPlaceCopyFrom(venue);
+    return true;
   }
 
   // ================================================================== publishEvent

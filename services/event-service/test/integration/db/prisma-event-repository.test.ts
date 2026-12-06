@@ -33,7 +33,11 @@ describeDb('PrismaEventRepository', () => {
     const event = anEvent();
     await repo.add(event);
     const loaded = (await repo.findById(event.eventId))!;
-    loaded.refreshPlaceCopy({ name: 'Coliseu Porto', city: 'Porto' });
+    loaded.refreshPlaceCopy({
+      placeId: loaded.booking!.placeId,
+      name: 'Coliseu Porto',
+      city: 'Porto',
+    });
     await repo.update(loaded);
     const reloaded = (await repo.findById(event.eventId))!;
     expect(reloaded.version).toBe(1);

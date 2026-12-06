@@ -1,4 +1,4 @@
-import type { Event } from '../domain/event.js';
+import { Event } from '../domain/event.js';
 import type { Venue } from '../domain/place.js';
 import {
   ConcurrencyConflictError,
@@ -17,8 +17,9 @@ type VenueLookup = { venue: Venue } | { failure: unknown };
  *
  * Rules:
  * - No booking, or the venue has the same name and city: the event is returned unchanged, no write.
- * - The copy changed: the event is reloaded in a transaction, `refreshPlaceCopy` is applied and saved.
- *   No outbox message: the refresh records no domain event.
+ * - The copy changed: `refreshPlaceCopy` is applied to a copy of the loaded event and saved with the
+ *   loaded version (optimistic concurrency). No outbox message: the refresh records no domain event.
+ * - A venue that is not the booked place any more (a Rebooking happened meanwhile) is ignored.
  * - Places unavailable (timeout, 5xx, open breaker): the stored copy is returned, one warn log and
  *   one fallback counted per event.
  * - Places refuses (unknown venue): the stored copy is returned with a warn log. Not a fallback,
@@ -74,25 +75,17 @@ export class PlaceCopyRefresh {
 
   private async apply(event: Event, lookup: VenueLookup): Promise<Event> {
     if ('failure' in lookup) return this.storedCopy(event, lookup.failure);
-    const { venue } = lookup;
-    const booking = event.booking;
-    if (booking?.placeName === venue.name && booking.city === venue.city) return event;
+    // The refresh is applied to a copy: the loaded event stays as loaded, so it can be returned
+    // unchanged if the save loses to a concurrent change.
+    const refreshed = Event.fromSnapshot(event.toSnapshot());
+    if (!refreshed.refreshPlaceCopy(lookup.venue)) return event;
     try {
-      return await this.save(event, venue);
+      await this.unitOfWork.run((tx) => tx.events.update(refreshed));
+      return refreshed;
     } catch (err) {
       if (err instanceof ConcurrencyConflictError) return event;
       throw err;
     }
-  }
-
-  private save(event: Event, venue: Venue): Promise<Event> {
-    return this.unitOfWork.run(async (tx) => {
-      const fresh = await tx.events.findById(event.eventId);
-      if (fresh === null) return event;
-      fresh.refreshPlaceCopy(venue);
-      await tx.events.update(fresh);
-      return fresh;
-    });
   }
 
   /** Places gave no venue: the event keeps its stored copy; only an outage counts as a fallback. */
