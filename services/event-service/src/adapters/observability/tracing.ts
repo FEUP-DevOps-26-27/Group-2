@@ -31,22 +31,31 @@ export class MessageTracing {
   static publishSpan<T>(
     carrier: TraceCarrier | null,
     type: string,
+    messageId: string,
     fn: (headers: TraceCarrier) => Promise<T>,
   ): Promise<T> {
     // A row written with tracing off has no context: publish it untouched, with no header.
     if (!carrier) return fn({});
     const parent = propagation.extract(ROOT_CONTEXT, carrier);
-    return MessageTracing.run(parent, SpanKind.PRODUCER, `${type} publish`, type, (ctx) => {
-      const headers: TraceCarrier = {};
-      propagation.inject(ctx, headers);
-      return fn(headers);
-    });
+    return MessageTracing.run(
+      parent,
+      SpanKind.PRODUCER,
+      `${type} publish`,
+      type,
+      messageId,
+      (ctx) => {
+        const headers: TraceCarrier = {};
+        propagation.inject(ctx, headers);
+        return fn(headers);
+      },
+    );
   }
 
   /** CONSUMER span `${type} process`, child of the context in `headers` if valid, else a root; `fn` runs inside it. */
   static consumeSpan<T>(
     headers: Record<string, unknown> | undefined,
     type: string,
+    messageId: string | undefined,
     fn: () => Promise<T>,
   ): Promise<T> {
     const carrier: TraceCarrier = {};
@@ -54,7 +63,19 @@ export class MessageTracing {
       if (typeof value === 'string') carrier[key] = value;
     }
     const parent = propagation.extract(ROOT_CONTEXT, carrier);
-    return MessageTracing.run(parent, SpanKind.CONSUMER, `${type} process`, type, () => fn());
+    return MessageTracing.run(parent, SpanKind.CONSUMER, `${type} process`, type, messageId, () =>
+      fn(),
+    );
+  }
+
+  /** Sets `messaging.message.id` on the active span, for a message id only known after parsing the body. */
+  static setMessageId(messageId: string): void {
+    trace.getActiveSpan()?.setAttribute('messaging.message.id', messageId);
+  }
+
+  /** Marks the active span (the consumer span) as failed when the work failed without throwing out of it. */
+  static markFailed(message: string): void {
+    trace.getActiveSpan()?.setStatus({ code: SpanStatusCode.ERROR, message });
   }
 
   private static async run<T>(
@@ -62,13 +83,18 @@ export class MessageTracing {
     kind: SpanKind,
     name: string,
     type: string,
+    messageId: string | undefined,
     fn: (ctx: Context) => Promise<T>,
   ): Promise<T> {
     const span: Span = trace.getTracer(TRACER_NAME).startSpan(
       name,
       {
         kind,
-        attributes: { 'messaging.system': 'rabbitmq', 'messaging.message.type': type },
+        attributes: {
+          'messaging.system': 'rabbitmq',
+          'messaging.message.type': type,
+          ...(messageId !== undefined ? { 'messaging.message.id': messageId } : {}),
+        },
       },
       parent,
     );

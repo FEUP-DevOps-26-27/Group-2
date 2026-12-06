@@ -30,7 +30,7 @@ describe('MessageTracing', () => {
 
   it("publishSpan continues the carrier's trace and hands its own context to fn", async () => {
     let headers: Record<string, string> = {};
-    await MessageTracing.publishSpan({ traceparent }, 'EventPublished', async (h) => {
+    await MessageTracing.publishSpan({ traceparent }, 'EventPublished', 'msg-1', async (h) => {
       headers = h;
     });
 
@@ -44,7 +44,7 @@ describe('MessageTracing', () => {
 
   it('publishSpan with no carrier adds no span and no headers', async () => {
     let headers: Record<string, string> | undefined;
-    await MessageTracing.publishSpan(null, 'EventPublished', async (h) => {
+    await MessageTracing.publishSpan(null, 'EventPublished', 'msg-1', async (h) => {
       headers = h;
     });
     expect(headers).toEqual({});
@@ -53,7 +53,7 @@ describe('MessageTracing', () => {
 
   it('consumeSpan continues the trace in the headers', async () => {
     let activeTrace: string | undefined;
-    await MessageTracing.consumeSpan({ traceparent }, 'BookingCancelled', async () => {
+    await MessageTracing.consumeSpan({ traceparent }, 'BookingCancelled', 'msg-1', async () => {
       activeTrace = trace.getActiveSpan()?.spanContext().traceId;
     });
 
@@ -65,9 +65,14 @@ describe('MessageTracing', () => {
 
   it('consumeSpan with a malformed traceparent starts a root span', async () => {
     let ran = false;
-    await MessageTracing.consumeSpan({ traceparent: 'garbage' }, 'BookingCancelled', async () => {
-      ran = true;
-    });
+    await MessageTracing.consumeSpan(
+      { traceparent: 'garbage' },
+      'BookingCancelled',
+      'msg-1',
+      async () => {
+        ran = true;
+      },
+    );
 
     expect(ran).toBe(true);
     const [span] = exporter.getFinishedSpans();
@@ -75,23 +80,63 @@ describe('MessageTracing', () => {
   });
 
   it('consumeSpan ignores non-string header values and missing headers', async () => {
-    await MessageTracing.consumeSpan({ traceparent: Buffer.from('x') }, 'T', async () => undefined);
-    await MessageTracing.consumeSpan(undefined, 'T', async () => undefined);
+    await MessageTracing.consumeSpan(
+      { traceparent: Buffer.from('x') },
+      'T',
+      'msg-1',
+      async () => undefined,
+    );
+    await MessageTracing.consumeSpan(undefined, 'T', 'msg-1', async () => undefined);
     expect(exporter.getFinishedSpans().map((s) => s.parentSpanContext)).toEqual([
       undefined,
       undefined,
     ]);
   });
 
+  it('spans carry the message id', async () => {
+    await MessageTracing.publishSpan({ traceparent }, 'T', 'msg-1', async () => undefined);
+    await MessageTracing.consumeSpan(undefined, 'T', 'msg-2', async () => undefined);
+    expect(exporter.getFinishedSpans().map((s) => s.attributes['messaging.message.id'])).toEqual([
+      'msg-1',
+      'msg-2',
+    ]);
+  });
+
+  it('consumeSpan without a message id sets no attribute', async () => {
+    await MessageTracing.consumeSpan(undefined, 'T', undefined, async () => undefined);
+    const [span] = exporter.getFinishedSpans();
+    expect(span?.attributes).not.toHaveProperty('messaging.message.id');
+  });
+
+  it('setMessageId sets the attribute on the active span', async () => {
+    await MessageTracing.consumeSpan(undefined, 'T', undefined, async () => {
+      MessageTracing.setMessageId('from-body');
+    });
+    const [span] = exporter.getFinishedSpans();
+    expect(span?.attributes['messaging.message.id']).toBe('from-body');
+  });
+
+  it('markFailed sets the active span to ERROR without an exception', async () => {
+    await MessageTracing.consumeSpan(undefined, 'T', 'm', async () => {
+      MessageTracing.markFailed('handler failed');
+    });
+    const [span] = exporter.getFinishedSpans();
+    expect(span?.status).toMatchObject({ code: SpanStatusCode.ERROR, message: 'handler failed' });
+  });
+
+  it('markFailed with no active span does nothing', () => {
+    expect(() => MessageTracing.markFailed('x')).not.toThrow();
+  });
+
   it('spans record errors', async () => {
     const boom = new Error('boom');
     await expect(
-      MessageTracing.consumeSpan(undefined, 'T', async () => {
+      MessageTracing.consumeSpan(undefined, 'T', 'msg-1', async () => {
         throw boom;
       }),
     ).rejects.toBe(boom);
     await expect(
-      MessageTracing.publishSpan({ traceparent }, 'T', async () => {
+      MessageTracing.publishSpan({ traceparent }, 'T', 'msg-1', async () => {
         throw boom;
       }),
     ).rejects.toBe(boom);

@@ -53,8 +53,11 @@ export class BookingCancelledConsumer {
 
   private async onMessage(channel: Channel, msg: ConsumeMessage): Promise<void> {
     try {
-      await MessageTracing.consumeSpan(msg.properties.headers, 'BookingCancelled', () =>
-        this.process(channel, msg),
+      await MessageTracing.consumeSpan(
+        msg.properties.headers,
+        'BookingCancelled',
+        msg.properties.messageId as string | undefined,
+        () => this.process(channel, msg),
       );
     } catch (error) {
       // ack/nack throw only when the channel is already closed; the broker redelivers.
@@ -88,6 +91,7 @@ export class BookingCancelledConsumer {
     }
 
     const { messageId, payload } = parsed.data;
+    MessageTracing.setMessageId(messageId);
     let result: unknown;
     try {
       result = await this.handler.execute({
@@ -102,6 +106,7 @@ export class BookingCancelledConsumer {
         'BookingCancelled handler failed',
       );
       channel.nack(msg, false, requeue);
+      MessageTracing.markFailed('BookingCancelled handler failed');
       this.recordOutcome('failed');
       return;
     }

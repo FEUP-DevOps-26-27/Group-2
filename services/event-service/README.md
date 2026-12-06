@@ -20,6 +20,13 @@ From the repo root (after `npm install`):
 npm run build -w @group2/contracts   # contracts compiles to dist; build it first
 npm run dev -w @group2/event-service
 npm run dev:worker -w @group2/event-service
+```
+
+`dev` and `dev:worker` run through `tsx` and do not load the tracing bootstrap, so they export no traces even
+with `OTEL_EXPORTER_OTLP_ENDPOINT` set. Tracing needs the `--import` preload, as in `npm start` and
+`npm run start:worker` (after `npm run build`: `node --import ./dist/main/telemetry.js dist/main/api.js`).
+
+```
 npm test -w @group2/event-service     # needs Docker: starts a PostgreSQL with Testcontainers
 SKIP_DB_TESTS=1 npm test -w @group2/event-service   # no database tests, no Docker
 ```

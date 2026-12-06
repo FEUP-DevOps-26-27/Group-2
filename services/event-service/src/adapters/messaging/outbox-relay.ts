@@ -57,7 +57,7 @@ export class OutboxRelay {
         const result: RelayResult = { published: 0, failed: 0 };
         for (const row of rows) {
           try {
-            await MessageTracing.publishSpan(row.trace_context, row.type, (headers) =>
+            await MessageTracing.publishSpan(row.trace_context, row.type, row.id, (headers) =>
               this.publisher.publish({
                 messageId: row.id,
                 type: row.type,

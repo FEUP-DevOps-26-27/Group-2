@@ -113,6 +113,9 @@ function shutdown(signal: string): void {
   server.close((err) => {
     void prisma
       .$disconnect()
+      .catch((disconnectError: unknown) => {
+        logger.error({ err: disconnectError }, 'error while disconnecting the database');
+      })
       .then(() => shutdownTelemetry())
       .finally(() => process.exit(err ? 1 : 0));
   });

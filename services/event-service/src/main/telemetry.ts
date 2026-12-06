@@ -39,11 +39,22 @@ if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   shutdownSdk = () => sdk.shutdown();
 }
 
-/** Flushes pending spans. Resolves at once when tracing is off; never rejects. */
+const SHUTDOWN_TIMEOUT_MS = 2_000;
+
+/** Flushes pending spans, for at most 2 s. Resolves at once when tracing is off; never rejects. */
 export async function shutdownTelemetry(): Promise<void> {
+  if (!shutdownSdk) return;
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await shutdownSdk?.();
+    await Promise.race([
+      shutdownSdk(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SHUTDOWN_TIMEOUT_MS);
+      }),
+    ]);
   } catch {
     // an unreachable collector must not block shutdown
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -28,8 +28,10 @@ The host ports can be overridden in `.env` like the ones of the base file. To tr
 
 ## Demo script (5 minutes)
 
-1. Open Grafana, then the dashboard "Event service". Show the HTTP, Resilience, Messaging, Process and Logs rows.
-2. Make Places fail:
-   `curl -X PUT localhost:4000/__mock/faults/places -H 'Content-Type: application/json' -d '{"mode":"fail"}'`
-   Then call an owner read once it exists (until then, use the integration test). Show the circuit breaker go to open and the fallbacks counted.
-3. In the Logs panel, click the `TraceID` link of a log line to open the trace, and from the trace open the logs of the API and the worker.
+What works today, without feature routes:
+
+1. Open Grafana, then the dashboard "Event service". Show the HTTP, Resilience, Messaging, Process and Logs rows. The HTTP panels exclude `/metrics` and `/health/*`.
+2. Call an unknown path a few times (`curl localhost:3002/nope`). The request rate and p95 latency panels show the traffic under the route `unmatched`.
+3. In the Logs panel, find the `request` log line of that 404 and click its `TraceID` link to open the trace in Tempo.
+4. The Resilience panels (circuit breaker state, dependency calls, fallbacks) populate once an owner-read endpoint (`getEventDetails`) uses `PlaceCopyRefresh`. Until then the integration test `services/event-service/test/integration/place-copy-fallback.test.ts` demonstrates the behaviour: with Places set to fail
+   (`curl -X PUT localhost:4000/__mock/faults/places -H 'Content-Type: application/json' -d '{"mode":"fail"}'`) the breaker opens and the stored copy is returned and counted as a fallback.

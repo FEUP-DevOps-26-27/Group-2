@@ -59,16 +59,16 @@ describe('place copy fallback against the mocks app', () => {
     return { metrics, http, refresh };
   }
 
-  const setPlacesFault = (mode: string) =>
+  const setPlacesFault = (fault: { mode: string; delayMs?: number }) =>
     fetch(`${origin}/__mock/faults/places`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify(fault),
     });
 
   it('Places set to fail: the owner read gets the stored copy and fallbacks_total counts it', async () => {
     const { metrics, refresh } = setup();
-    await setPlacesFault('fail');
+    await setPlacesFault({ mode: 'fail' });
     const event = anEvent({ placeId: PORTO_500, placeName: 'Stored name', city: 'Stored city' });
 
     const result = await refresh.refresh(event);
@@ -80,10 +80,12 @@ describe('place copy fallback against the mocks app', () => {
 
   it('breaker open: still the stored copy, answered without waiting for the timeout', async () => {
     const { http, refresh } = setup();
-    await setPlacesFault('fail');
+    await setPlacesFault({ mode: 'fail' });
     const event = anEvent({ placeId: PORTO_500, placeName: 'Stored name', city: 'Stored city' });
     for (let i = 0; i < 4; i++) await refresh.refresh(event);
     expect(http.state).toBe('open');
+    // Places is now slow: only the open breaker can answer fast.
+    await setPlacesFault({ mode: 'slow', delayMs: 2000 });
 
     const started = performance.now();
     const result = await refresh.refresh(event);

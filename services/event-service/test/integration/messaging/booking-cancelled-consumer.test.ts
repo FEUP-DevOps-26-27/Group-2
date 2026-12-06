@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { connect, type Channel, type ChannelModel } from 'amqplib';
-import { trace } from '@opentelemetry/api';
+import { SpanStatusCode, trace } from '@opentelemetry/api';
 import { pino } from 'pino';
 import { afterEach, beforeEach, expect, inject, it } from 'vitest';
 import { PrismaEventRepository } from '../../../src/adapters/db/prisma-event-repository.js';
@@ -19,7 +19,7 @@ import { testPrisma, truncateAll } from '../../support/db.js';
 import { anEvent } from '../../support/events.js';
 import { installTestTracing } from '../../support/tracing.js';
 
-installTestTracing();
+const exporter = installTestTracing();
 
 const logger = pino({ level: 'silent' });
 
@@ -194,13 +194,13 @@ describeBroker('BookingCancelledConsumer', () => {
     const message = validMessage('b1');
 
     send(message);
-    await waitFor(async () => (await metrics.render()).body.includes('outcome="cancelled"'));
+    await waitFor(async () => (await metrics.render()).body.includes('outcome="cancelled"} 1'));
     send(message);
     send({ type: 'BookingCancelled' });
 
     const queue = `queue="${TOPOLOGY.bookingCancelledQueue}"`;
-    await waitFor(async () => (await metrics.render()).body.includes('outcome="invalid"'));
-    await waitFor(async () => (await metrics.render()).body.includes('outcome="duplicate"'));
+    await waitFor(async () => (await metrics.render()).body.includes('outcome="invalid"} 1'));
+    await waitFor(async () => (await metrics.render()).body.includes('outcome="duplicate"} 1'));
     const { body } = await metrics.render();
     expect(body).toContain(`messages_consumed_total{${queue},outcome="cancelled"} 1`);
     expect(body).toContain(`messages_consumed_total{${queue},outcome="duplicate"} 1`);
@@ -224,6 +224,27 @@ describeBroker('BookingCancelledConsumer', () => {
     expect((await metrics.render()).body).toContain(
       `messages_consumed_total{queue="${TOPOLOGY.bookingCancelledQueue}",outcome="failed"} 2`,
     );
+  });
+
+  it('a handler failure marks the consumer span as an error', async () => {
+    exporter.reset();
+    const messageId = randomUUID();
+    await startConsumer({
+      execute: async () => {
+        throw new Error('database unavailable');
+      },
+    });
+
+    send(validMessage('b1', messageId));
+
+    await waitFor(async () => (await count(TOPOLOGY.bookingCancelledDlq)) === 1);
+    await waitFor(() => exporter.getFinishedSpans().length >= 2);
+    const spans = exporter.getFinishedSpans().filter((s) => s.name === 'BookingCancelled process');
+    expect(spans.length).toBeGreaterThanOrEqual(2);
+    for (const span of spans) {
+      expect(span.status.code).toBe(SpanStatusCode.ERROR);
+      expect(span.attributes['messaging.message.id']).toBe(messageId);
+    }
   });
 
   it("the handler runs inside a span continuing the message's trace", async () => {

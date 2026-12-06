@@ -41,7 +41,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (route) (rate(http_requests_total[1m]))",
+          "expr": "sum by (route) (rate(http_requests_total{route!~\"/metrics|/health/.*\"}[1m]))",
           "legendFormat": "{{route}}",
           "refId": "A",
           "datasource": {
@@ -73,7 +73,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{route!~\"/metrics|/health/.*\"}[1m])))",
           "legendFormat": "{{route}}",
           "refId": "A",
           "datasource": {
@@ -105,7 +105,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(http_requests_total{status_code=~\"5..\"}[1m]))",
+          "expr": "sum(rate(http_requests_total{route!~\"/metrics|/health/.*\", status_code=~\"5..\"}[1m]))",
           "legendFormat": "5xx",
           "refId": "A",
           "datasource": {

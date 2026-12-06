@@ -96,11 +96,11 @@ function shutdown(signal: string): void {
       });
       await connection.close();
       await prisma.$disconnect();
-      await shutdownTelemetry();
     } catch (err) {
       failed = true;
       logger.error({ err }, 'error while shutting down');
     }
+    await shutdownTelemetry();
     process.exit(failed ? 1 : 0);
   })();
 }
