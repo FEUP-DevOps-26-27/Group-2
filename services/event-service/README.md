@@ -120,3 +120,27 @@ stays in that one file). `src/main/api.ts` builds them; use cases receive the po
 
 Local runs use the fakes in `mocks/` (`docker compose up` starts them; `mocks/README.md` has the seeded venues and
 how to make a dependency fail to watch the breaker open). Tests: `test/integration/clients-against-mocks.test.ts`.
+
+## Fallback on owner reads
+
+`src/application/place-copy-refresh.ts` (`PlaceCopyRefresh`) refreshes an event's stored place name and city from
+Places on owner reads. If Places is unavailable or its breaker is open, the stored copy is returned (no 503), with
+one warn log and one `fallbacks_total` count. A version conflict while saving the refreshed copy also returns the
+loaded event. It is built in `src/main/api.ts`; the owner read endpoints that call it are still to be added.
+Tests: `test/unit/application/place-copy-refresh.test.ts`, `test/integration/place-copy-fallback.test.ts`.
+
+## Observability
+
+- Health: `GET /health/live` and `/health/ready` (API and worker).
+- Metrics: `GET /metrics` (API and worker, `prom-client`, `src/adapters/observability/metrics.ts`): HTTP requests and
+  duration by route template, breaker state, dependency calls, fallbacks, outbox backlog and publishes, consumed
+  messages by outcome.
+- Traces: OpenTelemetry, bootstrapped by `src/main/telemetry.ts` (`npm start` loads it with `node --import`). Off
+  unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set; `OTEL_SERVICE_NAME` is optional (default `event-service`). The trace
+  context travels through the outbox row and the AMQP `traceparent` header (`MessageTracing`). Rows written with no
+  active span (for example by the Event Ends job) are published with no span.
+- Logs: pino JSON with `trace_id` and `span_id`.
+
+Prometheus, Tempo, Loki, Alloy and Grafana run from `docker-compose.observability.yml`; how to start them, what is
+collected and the demo script are in [observability/README.md](../../observability/README.md). Decision:
+[ADR 0009](../../docs/adr/0009-observability-stack.md).
