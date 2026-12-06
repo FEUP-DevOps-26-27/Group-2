@@ -1,6 +1,9 @@
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { bookingCancelledMessageSchema } from '@group2/contracts';
-import type { BookingCancelledInput } from '../../application/commands/handle-booking-cancelled.js';
+import type {
+  BookingCancelledInput,
+  HandleBookingCancelledResult,
+} from '../../application/commands/handle-booking-cancelled.js';
 import type { ServiceMetrics } from '../observability/metrics.js';
 import type { Logger } from '../../shared/logger.js';
 import { MessageTracing } from '../observability/tracing.js';
@@ -19,13 +22,25 @@ export interface BookingCancelledHandler {
  */
 export class BookingCancelledConsumer {
   static readonly PREFETCH = 10;
+  /** Every outcome counted in `messages_consumed_total`: the handler's results plus the two failures. */
+  static readonly OUTCOMES = [
+    'ignored',
+    'place-released',
+    'cancelled',
+    'duplicate',
+    'unknown-booking',
+    'invalid',
+    'failed',
+  ] as const satisfies readonly (HandleBookingCancelledResult | 'invalid' | 'failed')[];
 
   constructor(
     private readonly connection: RabbitConnection,
     private readonly handler: BookingCancelledHandler,
     private readonly logger: Logger,
     private readonly metrics?: ServiceMetrics,
-  ) {}
+  ) {
+    metrics?.initConsumed(TOPOLOGY.bookingCancelledQueue, BookingCancelledConsumer.OUTCOMES);
+  }
 
   register(): void {
     this.connection.onConnected(async ({ consume }) => {

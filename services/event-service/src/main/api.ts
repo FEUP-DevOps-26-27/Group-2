@@ -22,6 +22,7 @@ const config = loadConfig();
 const logger = createLogger({ level: config.LOG_LEVEL, nodeEnv: config.NODE_ENV });
 
 const metrics = new ServiceMetrics();
+metrics.initFallback('places', PlaceCopyRefresh.FALLBACK);
 const prisma = createPrismaClient(config.DATABASE_URL);
 const events = new PrismaEventRepository(prisma); // queries (reads outside a transaction)
 const unitOfWork = new PrismaUnitOfWork(prisma); // commands (event + outbox in one transaction)

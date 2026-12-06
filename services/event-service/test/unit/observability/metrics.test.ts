@@ -23,6 +23,23 @@ describe('ServiceMetrics', () => {
     expect((await b.render()).body).not.toContain('route="/x"');
   });
 
+  it('publishes zero series for the counters whose first event matters', async () => {
+    const m = new ServiceMetrics({ collectDefaults: false });
+    m.initDependencyCalls('places');
+    m.initFallback('places', 'stored-place-copy');
+    m.initOutboxPublishes();
+    m.initConsumed('q', ['handled', 'failed']);
+    const { body } = await m.render();
+    for (const outcome of ['success', 'failure', 'rejected']) {
+      expect(body).toContain(`dependency_calls_total{dependency="places",outcome="${outcome}"} 0`);
+    }
+    expect(body).toContain('fallbacks_total{dependency="places",fallback="stored-place-copy"} 0');
+    expect(body).toContain('outbox_publish_total{outcome="published"} 0');
+    expect(body).toContain('outbox_publish_total{outcome="failed"} 0');
+    expect(body).toContain('messages_consumed_total{queue="q",outcome="handled"} 0');
+    expect(body).toContain('messages_consumed_total{queue="q",outcome="failed"} 0');
+  });
+
   describe('outbox backlog gauge', () => {
     afterEach(() => vi.useRealTimers());
 

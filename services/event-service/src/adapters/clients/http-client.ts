@@ -78,6 +78,7 @@ export class ResilientHttpClient implements HttpTransport {
     const log = { dependency: this.dependency };
     const metrics = options.metrics;
     metrics?.setBreakerState(this.dependency, 'closed');
+    metrics?.initDependencyCalls(this.dependency);
     this.breaker.on('open', () => {
       metrics?.setBreakerState(this.dependency, 'open');
       this.logger.warn(log, 'circuit breaker opened');

@@ -221,7 +221,13 @@ describe('ResilientHttpClient', () => {
     it('reports closed at construction', async () => {
       const metrics = new ServiceMetrics({ collectDefaults: false });
       newClient(baseUrl, 1_000, silent, metrics);
-      expect(await body(metrics)).toContain('circuit_breaker_state{dependency="places"} 0');
+      const text = await body(metrics);
+      expect(text).toContain('circuit_breaker_state{dependency="places"} 0');
+      for (const outcome of ['success', 'failure', 'rejected']) {
+        expect(text).toContain(
+          `dependency_calls_total{dependency="places",outcome="${outcome}"} 0`,
+        );
+      }
     });
 
     it('counts successes and failures', async () => {

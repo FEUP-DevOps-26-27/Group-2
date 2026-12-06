@@ -16,6 +16,8 @@ export class ServiceMetrics implements FallbackRecorder {
     'half-open': 1,
     open: 2,
   };
+  static readonly CALL_OUTCOMES: readonly CallOutcome[] = ['success', 'failure', 'rejected'];
+  static readonly OUTBOX_OUTCOMES = ['published', 'failed'] as const;
   /** A backlog count slower than this is skipped for that scrape. */
   static readonly BACKLOG_TIMEOUT_MS = 1000;
   static readonly HTTP_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
@@ -87,6 +89,28 @@ export class ServiceMetrics implements FallbackRecorder {
     this.breakerState.set({ dependency }, ServiceMetrics.BREAKER_STATE_VALUES[state]);
   }
 
+  /** Publishes the zero series of a dependency's calls, so `increase()` sees the first call. */
+  initDependencyCalls(dependency: Dependency): void {
+    for (const outcome of ServiceMetrics.CALL_OUTCOMES) {
+      this.dependencyCalls.inc({ dependency, outcome }, 0);
+    }
+  }
+
+  /** Publishes the zero series of a fallback. */
+  initFallback(dependency: Dependency, fallback: string): void {
+    this.fallbacks.inc({ dependency, fallback }, 0);
+  }
+
+  /** Publishes the zero series of the outbox publish outcomes. */
+  initOutboxPublishes(): void {
+    for (const outcome of ServiceMetrics.OUTBOX_OUTCOMES) this.outboxPublishes.inc({ outcome }, 0);
+  }
+
+  /** Publishes the zero series of a queue's consume outcomes. */
+  initConsumed(queue: string, outcomes: readonly string[]): void {
+    for (const outcome of outcomes) this.consumed.inc({ queue, outcome }, 0);
+  }
+
   recordDependencyCall(dependency: Dependency, outcome: CallOutcome): void {
     this.dependencyCalls.inc({ dependency, outcome });
   }
@@ -95,7 +119,7 @@ export class ServiceMetrics implements FallbackRecorder {
     this.fallbacks.inc({ dependency, fallback });
   }
 
-  recordOutboxPublish(outcome: 'published' | 'failed'): void {
+  recordOutboxPublish(outcome: (typeof ServiceMetrics.OUTBOX_OUTCOMES)[number]): void {
     this.outboxPublishes.inc({ outcome });
   }
 

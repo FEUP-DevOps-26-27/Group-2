@@ -38,7 +38,9 @@ export class OutboxRelay {
     private readonly logger: Logger,
     private readonly clock: () => Date = () => new Date(),
     private readonly metrics?: ServiceMetrics,
-  ) {}
+  ) {
+    metrics?.initOutboxPublishes();
+  }
 
   async relayOnce(): Promise<RelayResult> {
     return this.prisma.$transaction(
