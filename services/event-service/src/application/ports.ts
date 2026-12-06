@@ -3,6 +3,7 @@ import type { EventStatus } from '../domain/event-lifecycle.js';
 import type { BookingDays } from '../domain/event-schedule.js';
 import type { Event } from '../domain/event.js';
 import type { Venue } from '../domain/place.js';
+import type { Dependency } from './errors.js';
 
 // Interfaces the application needs from the outside world. Implementations live in `adapters/`.
 // Commands and queries take these in their constructor, so unit tests can pass in-memory fakes.
@@ -90,6 +91,11 @@ export interface UnitOfWork {
 export interface ApplicationLogger {
   warn(obj: object, msg: string): void;
   error(obj: object, msg: string): void;
+}
+
+/** Counts each time a dependency failure was answered with a fallback instead of an error. */
+export interface FallbackRecorder {
+  recordFallback(dependency: Dependency, fallback: string): void;
 }
 
 /** Throws `DependencyUnavailableError` when the Promoter service cannot be reached. */

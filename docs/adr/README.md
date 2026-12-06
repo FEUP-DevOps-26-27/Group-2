@@ -13,3 +13,4 @@ Decisions worth recording: a real choice between alternatives, with lasting cons
 | 0006 | [Optimistic concurrency with a version column](0006-optimistic-concurrency-with-version.md)        | Accepted | 2026-11-28 |
 | 0007 | [Timeout and circuit breaker on outbound calls](0007-timeout-and-circuit-breaker-on-outbound-calls.md) | Accepted | 2026-12-05 |
 | 0008 | [Idempotent consumer and dead-letter queue](0008-idempotent-consumer-and-dead-letter-queue.md) | Accepted | 2026-12-05 |
+| 0009 | [Observability: prom-client + Prometheus, OpenTelemetry traces to Tempo, logs to Loki, one Grafana](0009-observability-stack.md) | Accepted | 2026-12-06 |

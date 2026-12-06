@@ -48,6 +48,29 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ DATABASE_URL, ...urls })).toThrow(/BROKER_URL/);
   });
 
+  it('accepts a missing OTLP endpoint', () => {
+    const config = loadConfig(valid);
+    expect(config.OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
+    expect(config.OTEL_SERVICE_NAME).toBeUndefined();
+  });
+
+  it('treats an empty OTLP endpoint as unset', () => {
+    expect(
+      loadConfig({ ...valid, OTEL_EXPORTER_OTLP_ENDPOINT: '' }).OTEL_EXPORTER_OTLP_ENDPOINT,
+    ).toBeUndefined();
+  });
+
+  it('accepts an OTLP endpoint URL', () => {
+    const config = loadConfig({ ...valid, OTEL_EXPORTER_OTLP_ENDPOINT: 'http://tempo:4318' });
+    expect(config.OTEL_EXPORTER_OTLP_ENDPOINT).toBe('http://tempo:4318');
+  });
+
+  it('rejects an OTLP endpoint that is not a URL', () => {
+    expect(() => loadConfig({ ...valid, OTEL_EXPORTER_OTLP_ENDPOINT: 'not a url' })).toThrow(
+      /OTEL_EXPORTER_OTLP_ENDPOINT/,
+    );
+  });
+
   it('throws a clear error listing invalid vars', () => {
     expect(() => loadConfig({ PORT: 'abc', LOG_LEVEL: 'loud' })).toThrow(
       /Invalid environment variables.*PORT.*LOG_LEVEL/,

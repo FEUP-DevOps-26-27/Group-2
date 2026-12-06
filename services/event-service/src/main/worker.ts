@@ -6,6 +6,7 @@ import { BookingCancelledConsumer } from '../adapters/messaging/booking-cancelle
 import { OutboxRelay } from '../adapters/messaging/outbox-relay.js';
 import { RabbitConnection } from '../adapters/messaging/rabbit-connection.js';
 import { RabbitPublisher } from '../adapters/messaging/rabbit-publisher.js';
+import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { IntervalJob } from '../adapters/scheduling/interval-job.js';
 import { CompleteEndedEvents } from '../application/commands/complete-ended-events.js';
 import { CompleteEvent } from '../application/commands/complete-event.js';
@@ -13,6 +14,7 @@ import { HandleBookingCancelled } from '../application/commands/handle-booking-c
 import { IntegrationEventMapper } from '../application/integration-events.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../shared/logger.js';
+import { shutdownTelemetry } from './telemetry.js';
 
 // Composition root of the worker (ADR 0003): the outbox relay, the "Event Ends" job and the
 // BookingCancelled consumer. Run exactly one replica.
@@ -27,8 +29,17 @@ const events = new PrismaEventRepository(prisma);
 const unitOfWork = new PrismaUnitOfWork(prisma);
 const integrationEvents = new IntegrationEventMapper();
 
+const metrics = new ServiceMetrics();
+metrics.trackOutboxBacklog(() => prisma.outboxMessage.count({ where: { publishedAt: null } }));
+
 const connection = new RabbitConnection(config.BROKER_URL, logger);
-const relay = new OutboxRelay(prisma, new RabbitPublisher(connection), logger);
+const relay = new OutboxRelay(
+  prisma,
+  new RabbitPublisher(connection),
+  logger,
+  () => new Date(),
+  metrics,
+);
 const relayJob = new IntervalJob(
   'outbox-relay',
   RELAY_INTERVAL_MS,
@@ -49,6 +60,7 @@ const consumer = new BookingCancelledConsumer(
   connection,
   new HandleBookingCancelled(unitOfWork, integrationEvents),
   logger,
+  metrics,
 );
 
 // Order matters: register the consumer before the first connection, so that connection runs its
@@ -58,9 +70,10 @@ connection.start();
 relayJob.start();
 eventEndsJob.start();
 
-// Only for the container healthcheck: readiness says whether the database and the broker are up.
+// Container healthcheck (readiness: database and broker up) and Prometheus scrape (/metrics).
 const app = createApp({
   logger,
+  metrics,
   readinessChecks: [databaseReadinessCheck(prisma), connection.readinessCheck()],
 });
 const server = app.listen(config.PORT, () => {
@@ -87,6 +100,7 @@ function shutdown(signal: string): void {
       failed = true;
       logger.error({ err }, 'error while shutting down');
     }
+    await shutdownTelemetry();
     process.exit(failed ? 1 : 0);
   })();
 }

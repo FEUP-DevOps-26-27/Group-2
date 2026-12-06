@@ -38,5 +38,5 @@ USER node
 EXPOSE 3002
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://localhost:'+(process.env.PORT||3002)+'/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-# The worker uses the same image: compose overrides the command with `node dist/main/worker.js`.
-CMD ["node", "dist/main/api.js"]
+# The worker uses the same image: compose overrides the command with `node --import ./dist/main/telemetry.js dist/main/worker.js`.
+CMD ["node", "--import", "./dist/main/telemetry.js", "dist/main/api.js"]

@@ -7,6 +7,7 @@ import {
   ResilientHttpClient,
   type BreakerSettings,
 } from '../../../src/adapters/clients/http-client.js';
+import { ServiceMetrics } from '../../../src/adapters/observability/metrics.js';
 import { DependencyUnavailableError } from '../../../src/application/errors.js';
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
@@ -36,13 +37,16 @@ const newClient = (
   url = baseUrl,
   timeoutMs = 1_000,
   logger: Logger = pino({ level: 'silent' }),
+  metrics?: ServiceMetrics,
+  breaker: BreakerSettings = BREAKER,
 ): ResilientHttpClient =>
   new ResilientHttpClient({
     dependency: 'places',
     baseUrl: url,
     timeoutMs,
-    breaker: BREAKER,
+    breaker,
     logger,
+    ...(metrics ? { metrics } : {}),
   });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -208,5 +212,57 @@ describe('ResilientHttpClient', () => {
       query: { city: 'Porto', days: 2, x: undefined },
     });
     expect(lastReq.url).toBe('/venues?city=Porto&days=2');
+  });
+
+  describe('metrics', () => {
+    const silent = pino({ level: 'silent' });
+    const body = async (m: ServiceMetrics): Promise<string> => (await m.render()).body;
+
+    it('reports closed at construction', async () => {
+      const metrics = new ServiceMetrics({ collectDefaults: false });
+      newClient(baseUrl, 1_000, silent, metrics);
+      const text = await body(metrics);
+      expect(text).toContain('circuit_breaker_state{dependency="places"} 0');
+      for (const outcome of ['success', 'failure', 'rejected']) {
+        expect(text).toContain(
+          `dependency_calls_total{dependency="places",outcome="${outcome}"} 0`,
+        );
+      }
+    });
+
+    it('counts successes and failures', async () => {
+      const metrics = new ServiceMetrics({ collectDefaults: false });
+      const client = newClient(baseUrl, 1_000, silent, metrics);
+      handler = json(200, {});
+      await client.request({ method: 'GET', path: '/x' });
+      handler = json(503, {});
+      await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+      const text = await body(metrics);
+      expect(text).toContain('dependency_calls_total{dependency="places",outcome="success"} 1');
+      expect(text).toContain('dependency_calls_total{dependency="places",outcome="failure"} 1');
+    });
+
+    it('open breaker: state 2 and rejected calls counted', async () => {
+      const metrics = new ServiceMetrics({ collectDefaults: false });
+      const client = newClient(baseUrl, 1_000, silent, metrics);
+      handler = json(500, {});
+      await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+      await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+      expect(await body(metrics)).toContain('circuit_breaker_state{dependency="places"} 2');
+      await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+      expect(await body(metrics)).toContain(
+        'dependency_calls_total{dependency="places",outcome="rejected"} 1',
+      );
+    });
+
+    it('half-open after reset timeout', async () => {
+      const metrics = new ServiceMetrics({ collectDefaults: false });
+      const client = newClient(baseUrl, 1_000, silent, metrics, { ...BREAKER, resetTimeoutMs: 50 });
+      handler = json(500, {});
+      await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+      await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
+      await sleep(60);
+      expect(await body(metrics)).toContain('circuit_breaker_state{dependency="places"} 1');
+    });
   });
 });

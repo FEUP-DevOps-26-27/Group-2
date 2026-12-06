@@ -70,6 +70,11 @@ export class PlaceBooking {
     return new PlaceBooking(this.placeId, reservationId, this.placeName, this.city);
   }
 
+  /** The stored copy already equals the venue's (same place, name and city). */
+  hasPlaceCopyOf(venue: Pick<Venue, 'placeId' | 'name' | 'city'>): boolean {
+    return this.isAt(venue.placeId) && this.placeName === venue.name && this.city === venue.city;
+  }
+
   /** Same booking, fresh copy of the venue's name and city. */
   withPlaceCopyFrom(venue: Pick<Venue, 'name' | 'city'>): PlaceBooking {
     return new PlaceBooking(this.placeId, this.reservationId, venue.name, venue.city);

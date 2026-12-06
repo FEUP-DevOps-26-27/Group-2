@@ -67,6 +67,8 @@ model OutboxMessage {
   lastError     String?   @map("last_error")
   /// Backoff: the relay skips the row until this instant.
   nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  /// W3C trace context of the request that wrote the row; NULL when tracing is off.
+  traceContext  Json?     @map("trace_context")
 
   @@index([publishedAt, occurredAt])
   @@map("outbox")
