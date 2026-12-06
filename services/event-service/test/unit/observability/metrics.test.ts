@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServiceMetrics } from '../../../src/adapters/observability/metrics.js';
 
 describe('ServiceMetrics', () => {
@@ -21,5 +21,37 @@ describe('ServiceMetrics', () => {
     a.observeHttpRequest('GET', '/x', 200, 0.01);
     expect((await a.render()).body).toContain('route="/x"');
     expect((await b.render()).body).not.toContain('route="/x"');
+  });
+
+  describe('outbox backlog gauge', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('exposes the count at each scrape', async () => {
+      const m = new ServiceMetrics({ collectDefaults: false });
+      m.trackOutboxBacklog(() => Promise.resolve(4));
+      expect((await m.render()).body).toContain('outbox_pending_messages 4');
+    });
+
+    it('a count that rejects keeps the last value and does not fail the render', async () => {
+      const m = new ServiceMetrics({ collectDefaults: false });
+      let fail = false;
+      m.trackOutboxBacklog(() =>
+        fail ? Promise.reject(new Error('db down')) : Promise.resolve(4),
+      );
+      await m.render();
+      fail = true;
+      const { body } = await m.render();
+      expect(body).toContain('outbox_pending_messages 4');
+    });
+
+    it('a count that hangs is abandoned after the timeout', async () => {
+      vi.useFakeTimers();
+      const m = new ServiceMetrics({ collectDefaults: false });
+      m.trackOutboxBacklog(() => new Promise<number>(() => undefined));
+      m.observeHttpRequest('GET', '/x', 200, 0.01);
+      const rendering = m.render();
+      await vi.advanceTimersByTimeAsync(ServiceMetrics.BACKLOG_TIMEOUT_MS);
+      expect((await rendering).body).toContain('http_requests_total');
+    });
   });
 });

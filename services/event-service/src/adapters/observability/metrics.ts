@@ -16,6 +16,8 @@ export class ServiceMetrics implements FallbackRecorder {
     'half-open': 1,
     open: 2,
   };
+  /** A backlog count slower than this is skipped for that scrape. */
+  static readonly BACKLOG_TIMEOUT_MS = 1000;
   static readonly HTTP_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
 
   readonly registry = new Registry();
@@ -97,14 +99,29 @@ export class ServiceMetrics implements FallbackRecorder {
     this.outboxPublishes.inc({ outcome });
   }
 
-  /** Exposes the number of unpublished outbox rows, read at each scrape. */
+  /**
+   * Exposes the number of unpublished outbox rows, read at each scrape. If the count rejects or takes
+   * longer than BACKLOG_TIMEOUT_MS the gauge keeps its last value: a slow database never fails `/metrics`.
+   */
   trackOutboxBacklog(count: () => Promise<number>): void {
     new Gauge({
       name: 'outbox_pending_messages',
       help: 'Outbox rows not yet published',
       registers: [this.registry],
       async collect() {
-        this.set(await count());
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error('outbox backlog count timed out'));
+            }, ServiceMetrics.BACKLOG_TIMEOUT_MS);
+          });
+          this.set(await Promise.race([count(), timeout]));
+        } catch {
+          // keep the last value
+        } finally {
+          clearTimeout(timer);
+        }
       },
     });
   }

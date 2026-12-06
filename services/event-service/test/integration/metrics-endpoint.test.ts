@@ -73,6 +73,14 @@ describe('GET /metrics', () => {
     expect(res.text).not.toContain('fall-through');
   });
 
+  it('serves the other metrics when the outbox backlog count fails', async () => {
+    const metrics = new ServiceMetrics();
+    metrics.trackOutboxBacklog(() => Promise.reject(new Error('db down')));
+    const res = await request(createApp({ logger, metrics })).get('/metrics');
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('process_cpu_user_seconds_total');
+  });
+
   it('has no /metrics route without the metrics option', async () => {
     const res = await request(createApp({ logger })).get('/metrics');
     expect(res.status).toBe(404);
