@@ -137,6 +137,8 @@ On top of C, who writes the repositories was a separate question:
 
 ### PR 4: observability, OpenAPI and the pattern issues
 
+> **Superseded in part on 2026-12-06** by §9 "Phase 4 patterns": #20 becomes a fallback, the outbox is reported as a messaging pattern, and observability gets a real backend (Prometheus, Tempo, Loki, Grafana). OpenAPI moves to its own plan. The bullets below are kept for history.
+
 - **Metrics** (observability pattern 3, optional but cheap): `prom-client` in both services and the worker. Default process metrics; an HTTP request counter and duration histogram labelled by method, route template and status; breaker state per dependency; outbox backlog size and publish failures; consumer messages processed, duplicate or invalid. Exposed at `GET /metrics`.
 - **OpenAPI**: request and response schemas of every route are registered with `zod-openapi` (Zod 4 compatible; the builder may pick `@asteasolutions/zod-to-openapi` instead if it fits better). A script `npm run openapi` writes `openapi/promoter-service.yaml` and `openapi/event-service.yaml`; CI fails if the committed files are out of date. Each endpoint author registers their own route's schemas: PR 4 provides the registry and the example.
 - Fill issues #17–#20 with the specification of each pattern (problem, solution, where it lives, how it is tested), and add links to the code and tests:
@@ -180,6 +182,18 @@ On top of C, who writes the repositories was a separate question:
 
 - **Security (user decision, 2026-12-05).** PR 1 implements only what the spec requires: per-route caller rules in `adapters/http/auth.ts` (`X-User-Id` required on user routes → 401; `getTaxId` accepts the owner or service `tickets`; `getReviewEligibility` accepts service `reviews` only → 403 otherwise; allowed service names are constants). Ownership checks already live in the aggregates. Already in place and to be cited in the report: non-root containers (`USER node`), no stack traces in error responses, `express.json()` body limit. An ADR records the trust model (Gateway authenticates; services trust its headers). **Not done:** `helmet` (browser-oriented headers, little value for a JSON API behind a Gateway) and rate limiting (the Gateway's job). **Possible later improvement:** a shared service secret (env var) checked on service routes, only if Group 4 says services reach us without the Gateway or the Gateway does not strip client-sent `X-Service-Name`.
 - **Rebooking (designer's recommendation, taken as accepted).** The infrastructure owner writes the shared Rebooking/booking flow in PR 2, as one application service in `application/` used by `bookPlace`, `updateEvent` and `postponeEvent`: the `replacesBookingId` request, retry of the save after a 201 (reload the event and reapply on a version conflict), recovery with `GET /bookings?eventId=`, and the compensating `DELETE` for a first booking only. Those three endpoints code against its interface until PR 2 merges.
+- **Phase 4 patterns (user decisions, 2026-12-06).** Event service only; the promoter-service is Daniel's.
+  - **The outbox is not a resilience pattern in the report.** It stays in the code and is written up as a messaging pattern (Richardson: transactional messaging), together with the idempotent consumer.
+  - **#20 Resilience 2: Fallback.** The spec already asks for one (§2.2 rules, §5.6): on owner reads, the place name and city are refreshed from Group 5 (Places), and **if Places is down the stored copy is returned**. The infrastructure owner writes this as one application service, `PlaceCopyRefresh`, used by the owner reads (`getEventDetails` by the owner, `listMyEvents`), like `BookingFlow` is for the booking commands. Every fallback is logged and counted.
+  - **#19 Resilience 1:** timeout + circuit breaker, unchanged (ADR 0007).
+  - **#17 Observability 1: Health check API**, unchanged.
+  - **#18 Observability 2: Application metrics.** `prom-client` on `GET /metrics` in the API and the worker, scraped by **Prometheus**. Metrics: default process metrics, HTTP requests and duration by route template, breaker state and dependency calls, fallbacks, outbox backlog and publishes, consumed messages by outcome.
+  - **Observability 3: Distributed tracing** with **OpenTelemetry**, used for traces only (metrics stay with `prom-client`). Auto-instrumentation covers HTTP in and out, Express, pg and pino. Messaging is traced by hand: the outbox row stores the W3C trace context, so the relay's publish continues the request's trace, and the consumer continues the trace carried in the message headers. The backend is **Tempo**. Jaeger was rejected because it has its own UI and no link to the logs.
+  - **Observability 4: Log aggregation.** pino JSON logs, which carry `trace_id`/`span_id`, are collected from the containers by **Grafana Alloy** into **Loki**.
+  - **Grafana** for the event service only, with datasources and one dashboard provisioned from files. Logs link to traces and traces to logs.
+  - **node-exporter was rejected.** It measures the host, which under Docker Desktop is the WSL VM, not the service; process metrics come from `prom-client`. cAdvisor is not included.
+  - The stack runs from a separate file, `docker-compose.observability.yml`, layered on top of `docker-compose.yml`, so a normal `docker compose up` is unchanged. `OTEL_EXPORTER_OTLP_ENDPOINT` is the only new env var; tracing is off when it is unset.
+  - OpenAPI is split into its own plan.
 
 ## 10. Left to the builder
 
