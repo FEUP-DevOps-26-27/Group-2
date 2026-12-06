@@ -11,6 +11,7 @@ import { createApp } from '../adapters/http/app.js';
 import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
+import { PlaceCopyRefresh } from '../application/place-copy-refresh.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../shared/logger.js';
 
@@ -63,12 +64,15 @@ const reviews = new HttpReviewsClient(
   }),
 );
 const bookingFlow = new BookingFlow(places, logger);
+const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logger);
 
 function registerRoutes(app: Express): void {
   // Mount each feature router here, built from the use cases it needs, e.g.
   //   app.use(eventsRouter({
   //     createEvent: new CreateEvent(unitOfWork, integrationEvents),
   //     bookPlace: new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
+  //     getEventDetails: new GetEventDetails(events, tickets, reviews, placeCopyRefresh),
+  //     listMyEvents: new ListMyEvents(events, placeCopyRefresh),
   //     ...
   //   }));
   void app;
@@ -80,6 +84,7 @@ function registerRoutes(app: Express): void {
   void tickets;
   void reviews;
   void bookingFlow;
+  void placeCopyRefresh;
 }
 
 const app = createApp({

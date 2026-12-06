@@ -1,4 +1,5 @@
 import type { Dependency } from '../../application/errors.js';
+import type { FallbackRecorder } from '../../application/ports.js';
 import type { BreakerState } from '../clients/http-client.js';
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 
@@ -9,7 +10,7 @@ export interface ServiceMetricsOptions {
 }
 
 /** The service's Prometheus metrics. Each instance owns its registry (never the global one). */
-export class ServiceMetrics {
+export class ServiceMetrics implements FallbackRecorder {
   static readonly BREAKER_STATE_VALUES: Record<BreakerState, number> = {
     closed: 0,
     'half-open': 1,
@@ -22,6 +23,7 @@ export class ServiceMetrics {
   private readonly httpDuration: Histogram<'method' | 'route' | 'status_code'>;
   private readonly breakerState: Gauge<'dependency'>;
   private readonly dependencyCalls: Counter<'dependency' | 'outcome'>;
+  private readonly fallbacks: Counter<'dependency' | 'fallback'>;
 
   constructor(options: ServiceMetricsOptions = {}) {
     const { collectDefaults = true } = options;
@@ -51,6 +53,12 @@ export class ServiceMetrics {
       labelNames: ['dependency', 'outcome'],
       registers: [this.registry],
     });
+    this.fallbacks = new Counter({
+      name: 'fallbacks_total',
+      help: 'Dependency failures answered with a fallback instead of an error',
+      labelNames: ['dependency', 'fallback'],
+      registers: [this.registry],
+    });
   }
 
   observeHttpRequest(method: string, route: string, status: number, seconds: number): void {
@@ -65,6 +73,10 @@ export class ServiceMetrics {
 
   recordDependencyCall(dependency: Dependency, outcome: CallOutcome): void {
     this.dependencyCalls.inc({ dependency, outcome });
+  }
+
+  recordFallback(dependency: Dependency, fallback: string): void {
+    this.fallbacks.inc({ dependency, fallback });
   }
 
   async render(): Promise<{ contentType: string; body: string }> {
