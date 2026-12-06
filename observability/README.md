@@ -10,12 +10,15 @@ docker compose -f docker-compose.yml -f docker-compose.observability.yml up --bu
 
 The override file sets `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318` on `event-api` and `event-worker`. Without it, tracing stays off.
 
-| What       | URL                                               |
-| ---------- | ------------------------------------------------- |
-| Grafana    | http://localhost:3000 (dashboard "Event service") |
-| Prometheus | http://localhost:9090                             |
-| Tempo API  | http://localhost:3200                             |
-| Loki API   | http://localhost:3100                             |
+| What       | URL                                               | Host port variable (default) |
+| ---------- | ------------------------------------------------- | ---------------------------- |
+| Grafana    | http://localhost:3000 (dashboard "Event service") | `GRAFANA_PORT` (3000)        |
+| Prometheus | http://localhost:9090                             | `PROMETHEUS_PORT` (9090)     |
+| Tempo API  | http://localhost:3200                             | `TEMPO_PORT` (3200)          |
+| Loki API   | http://localhost:3100                             | `LOKI_PORT` (3100)           |
+| Tempo OTLP | http://localhost:4318                             | `OTLP_PORT` (4318)           |
+
+The host ports can be overridden in `.env` like the ones of the base file. To trace a service run outside Compose, export `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` in the shell that starts it (the service does not read `.env`).
 
 ## What is collected
 

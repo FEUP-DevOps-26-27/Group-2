@@ -22,7 +22,7 @@ services:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - '9090:9090'
+      - '${PROMETHEUS_PORT:-9090}:9090'
 
   tempo:
     image: grafana/tempo:2.10.0
@@ -31,7 +31,8 @@ services:
       - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo-data:/var/tempo
     ports:
-      - '3200:3200'
+      - '${TEMPO_PORT:-3200}:3200'
+      - '${OTLP_PORT:-4318}:4318' # OTLP/HTTP, for a service run outside Compose
 
   loki:
     image: grafana/loki:3.7.0
@@ -39,7 +40,7 @@ services:
     volumes:
       - loki-data:/loki
     ports:
-      - '3100:3100'
+      - '${LOKI_PORT:-3100}:3100'
 
   # Collects the logs of event-api, event-worker and mocks through the Docker socket.
   alloy:
@@ -67,7 +68,7 @@ services:
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - '3000:3000'
+      - '${GRAFANA_PORT:-3000}:3000'
     depends_on:
       - prometheus
       - tempo
