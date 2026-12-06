@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "prisma generate && tsc -p tsconfig.json",
     "dev": "tsx watch src/main/api.ts",
     "dev:worker": "tsx watch src/main/worker.ts",
     "start": "node dist/main/api.js",
@@ -12,16 +12,31 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "pretypecheck": "prisma generate",
+    "pretest": "prisma generate",
+    "pretest:coverage": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy"
   },
   "dependencies": {
     "@group2/contracts": "*",
+    "@prisma/adapter-pg": "~7.10.1",
+    "@prisma/client": "~7.10.1",
+    "amqplib": "^2.4.3",
     "express": "^5.1.0",
+    "opossum": "^10.0.0",
     "pino": "^9.7.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@group2/mocks": "*",
+    "@testcontainers/postgresql": "^12.2.2",
+    "@testcontainers/rabbitmq": "^12.2.2",
     "@types/express": "^5.0.0",
-    "pino-pretty": "^13.0.0"
+    "@types/opossum": "^8.1.9",
+    "pino-pretty": "^13.0.0",
+    "prisma": "~7.10.1"
   }
 }

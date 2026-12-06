@@ -3,24 +3,49 @@ import { loadConfig } from '../../src/config.js';
 import { createLogger } from '../../src/shared/logger.js';
 
 describe('loadConfig', () => {
+  const DATABASE_URL = 'postgresql://u:p@localhost:5432/event';
+  const urls = {
+    PROMOTER_SERVICE_URL: 'http://promoter-api:3001',
+    PLACES_API_URL: 'http://mocks:4000/places',
+    TICKETS_API_URL: 'http://mocks:4000/tickets',
+    REVIEWS_API_URL: 'http://mocks:4000/reviews',
+  };
+  const BROKER_URL = 'amqp://guest:guest@localhost:5672';
+  const valid = { DATABASE_URL, BROKER_URL, ...urls };
+
   it('applies defaults', () => {
-    const config = loadConfig({});
+    const config = loadConfig(valid);
     expect(config.NODE_ENV).toBe('development');
     expect(config.PORT).toBe(3002);
     expect(config.LOG_LEVEL).toBe('info');
-    expect(config.HTTP_TIMEOUT_MS).toBe(3000);
-    expect(config.DATABASE_URL).toBeUndefined();
+    expect(config.DATABASE_URL).toBe(DATABASE_URL);
   });
 
-  it('coerces numbers and reads optional vars', () => {
-    const config = loadConfig({
-      PORT: '4010',
-      HTTP_TIMEOUT_MS: '500',
-      PLACES_API_URL: 'http://places:4000',
-    });
+  it('parses a valid env with the four dependency URLs', () => {
+    const config = loadConfig({ ...valid, PORT: '4010' });
     expect(config.PORT).toBe(4010);
-    expect(config.HTTP_TIMEOUT_MS).toBe(500);
-    expect(config.PLACES_API_URL).toBe('http://places:4000');
+    expect(config.PROMOTER_SERVICE_URL).toBe(urls.PROMOTER_SERVICE_URL);
+    expect(config.PLACES_API_URL).toBe(urls.PLACES_API_URL);
+    expect(config.TICKETS_API_URL).toBe(urls.TICKETS_API_URL);
+    expect(config.REVIEWS_API_URL).toBe(urls.REVIEWS_API_URL);
+  });
+
+  it('no longer has HTTP_TIMEOUT_MS (timeouts are constants in the clients)', () => {
+    expect(loadConfig({ ...valid, HTTP_TIMEOUT_MS: '500' })).not.toHaveProperty('HTTP_TIMEOUT_MS');
+  });
+
+  it.each(Object.keys(urls))('requires %s', (name) => {
+    const env: Record<string, string> = { ...valid };
+    delete env[name];
+    expect(() => loadConfig(env)).toThrow(new RegExp(name));
+  });
+
+  it('requires DATABASE_URL', () => {
+    expect(() => loadConfig({ BROKER_URL, ...urls })).toThrow(/DATABASE_URL/);
+  });
+
+  it('requires BROKER_URL', () => {
+    expect(() => loadConfig({ DATABASE_URL, ...urls })).toThrow(/BROKER_URL/);
   });
 
   it('throws a clear error listing invalid vars', () => {

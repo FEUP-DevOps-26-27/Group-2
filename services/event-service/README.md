@@ -1,14 +1,15 @@
 # @group2/event-service
 
 Owns the Event entity (spec 2.2 and 2.3): creating, publishing, postponing, cancelling and completing events,
-booking places, and querying events. Currently a skeleton: platform code only, no business features yet.
+booking places, and querying events. The infrastructure is in place (database, outbox, caller rules, validation,
+error mapping); the operations are being added one issue at a time.
 
 ## Processes
 
 One image, two processes:
 
 - API: `node dist/main/api.js` (default CMD), port `PORT` (default 3002).
-- Worker: `node dist/main/worker.js` (compose overrides the command). Will run the outbox relay, the "Event Ends"
+- Worker: `node dist/main/worker.js` (compose overrides the command). Runs the outbox relay, the "Event Ends"
   scheduled job and the BookingCancelled consumer. Run exactly one replica.
 
 ## Run
@@ -19,23 +20,48 @@ From the repo root (after `npm install`):
 npm run build -w @group2/contracts   # contracts compiles to dist; build it first
 npm run dev -w @group2/event-service
 npm run dev:worker -w @group2/event-service
-npm test -w @group2/event-service
+npm test -w @group2/event-service     # needs Docker: starts a PostgreSQL with Testcontainers
+SKIP_DB_TESTS=1 npm test -w @group2/event-service   # no database tests, no Docker
 ```
+
+Database: `npm run db:migrate -w @group2/event-service -- --name <change>` creates a migration after you edit
+`prisma/schema.prisma` (needs `DATABASE_URL`); `db:deploy` applies them (Compose runs it in `event-migrate`).
+The Prisma client is generated into `src/generated/` (git-ignored) by `build`, `test` and `typecheck`.
 
 Docker (repo root as context): `docker build -f services/event-service/Dockerfile .`
 
-The service declares a dependency on `@group2/contracts` but does not import it yet.
-
 ## Environment
 
-| Var                                                                    | Default     | Notes                            |
-| ---------------------------------------------------------------------- | ----------- | -------------------------------- |
-| NODE_ENV                                                               | development | development, test, production    |
-| PORT                                                                   | 3002        |                                  |
-| LOG_LEVEL                                                              | info        | pino level                       |
-| HTTP_TIMEOUT_MS                                                        | 3000        | outbound HTTP timeout            |
-| DATABASE_URL, BROKER_URL                                               | unset       | required once the adapters exist |
-| PROMOTER_SERVICE_URL, PLACES_API_URL, TICKETS_API_URL, REVIEWS_API_URL | unset       | required once the clients exist  |
+| Var                                                                    | Default     | Notes                              |
+| ---------------------------------------------------------------------- | ----------- | ---------------------------------- |
+| NODE_ENV                                                               | development | development, test, production      |
+| PORT                                                                   | 3002        |                                    |
+| LOG_LEVEL                                                              | info        | pino level                         |
+| DATABASE_URL                                                           | none        | required                           |
+| BROKER_URL                                                             | none        | required (AMQP URL of RabbitMQ)    |
+| PROMOTER_SERVICE_URL, PLACES_API_URL, TICKETS_API_URL, REVIEWS_API_URL | none        | required (Compose points at mocks) |
+
+## The worker
+
+`src/main/worker.ts` is its composition root. It starts, in this order: the BookingCancelled consumer
+(`register()`), the broker connection (`connection.start()`, which connects in the background), then two
+`IntervalJob`s.
+
+| Job          | Every | What it does                                                                                       |
+| ------------ | ----- | -------------------------------------------------------------------------------------------------- |
+| outbox-relay | 1 s   | `OutboxRelay.relayOnce()`: publishes pending outbox rows to the `events` exchange, marks them sent |
+| event-ends   | 60 s  | `CompleteEndedEvents.run(now)`: completes published events whose end date has passed               |
+
+The consumer reads `BookingCancelled` from the `places` exchange and cancels the event. It is idempotent
+(`processed_message`), dead-letters invalid messages and retries a failing handler once; see
+[ADR 0008](../../docs/adr/0008-idempotent-consumer-and-dead-letter-queue.md). Exchanges, queues, intervals and
+backoff are constants in `adapters/messaging/`, not env vars.
+
+If the broker is down the worker keeps running: the relay leaves rows unpublished and records the attempts, the
+connection retries with backoff, and everything resumes by itself on reconnect. The worker also serves
+`/health/live` and `/health/ready` on `PORT` (ready needs the database and the broker). Dead-lettered messages sit in
+the dead-letter queue (see `adapters/messaging/topology.ts`) until someone inspects them, for example in the
+RabbitMQ management UI at http://localhost:15672 (guest/guest).
 
 ## Layout
 
@@ -53,3 +79,44 @@ test/                  unit/, integration/
 
 Each folder has a README with its intent (recommended, not enforced). Design:
 [docs/2026-11-28-codebase-organization-design.md](../../docs/2026-11-28-codebase-organization-design.md).
+
+## How to add an endpoint
+
+The worked example is `test/integration/example-endpoint.test.ts`: copy its shape.
+
+1. **Use case** in `src/application/commands/<op>.ts` or `queries/<op>.ts`: a class that takes ports
+   (`src/application/ports.ts`) in its constructor and has one `execute(...)` method.
+   - Query: read through `EventRepository`.
+   - Command: everything inside `unitOfWork.run(async (tx) => { ... })`: load the event, check ownership
+     (`event.assertOwnedBy(userId)`), call **one** aggregate method, `tx.events.update(event)` (or `add`), then
+     `tx.outbox.add(integrationEvents.toOutboxMessages(event.pullDomainEvents()))`. The event and its messages
+     commit together, or neither does.
+2. **Schemas** in `src/adapters/http/<feature>-schemas.ts` (Zod: body, params, query). Query values arrive as
+   strings: use `queryInteger` (from `validate.ts`) for numbers, never `z.coerce.number()` / `z.coerce.boolean()`.
+3. **Router** in `src/adapters/http/<feature>-router.ts`: caller rule (`requireUser`, `requireService(...)`,
+   `requireCaller`, or none for public routes) → `validate({ body, params, query })` → `execute(...)` → response.
+   Read the caller with `identity(res)` and the parsed input with `input(res)`.
+4. **Wire it** in `src/main/api.ts` `registerRoutes`.
+5. **Tests**: a unit test of the use case with in-memory fakes of the ports, and one supertest integration test.
+
+Errors need no handling in the route: throw domain errors (400/403/404/409 by their `kind`, problem `type`
+`urn:group2:problem:<code>`); a concurrent edit becomes 409 `concurrency-conflict`; validation failures are 400
+with an `errors` list. Every write to an event goes through `update`, which fails if someone else saved it first.
+
+## Calling another service
+
+Outbound calls go through `src/adapters/clients/`: one `ResilientHttpClient` per dependency (Promoter Service,
+Places, Tickets, Reviews) wrapped by a client class that is the anti-corruption layer (the other group's JSON
+stays in that one file). `src/main/api.ts` builds them; use cases receive the port (`PlacesClient`, ...), never
+`fetch`.
+
+- Each call has a timeout (`TIMEOUT_MS` on the client class) inside a circuit breaker (`DEFAULT_BREAKER`).
+- Timeout, network error, 5xx, a malformed body or an open breaker throw `DependencyUnavailableError`: 503
+  `dependency-unavailable`. Places 409/422 become `PlacesRefusedError` with the same status. Other 4xx never
+  open the breaker. See [ADR 0007](../../docs/adr/0007-timeout-and-circuit-breaker-on-outbound-calls.md).
+- Booking a place (Booking and Rebooking) goes through `BookingFlow.bookAndSave`, which books with Places,
+  saves, and compensates or retries the save as needed.
+- Dependencies are not in `/health/ready`: a downstream that is down must not take the API out of rotation.
+
+Local runs use the fakes in `mocks/` (`docker compose up` starts them; `mocks/README.md` has the seeded venues and
+how to make a dependency fail to watch the breaker open). Tests: `test/integration/clients-against-mocks.test.ts`.

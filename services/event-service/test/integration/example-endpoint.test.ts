@@ -1,0 +1,133 @@
+// Worked example for endpoint authors (see README "How to add an endpoint"). The routes below
+// exist only in this test, so no real issue is taken; real commands/queries live in
+// src/application and real routers in src/adapters/http.
+import type { Express } from 'express';
+import { pino } from 'pino';
+import request from 'supertest';
+import { afterAll, beforeEach, expect, it } from 'vitest';
+import { z } from 'zod';
+import { PrismaEventRepository } from '../../src/adapters/db/prisma-event-repository.js';
+import { PrismaUnitOfWork } from '../../src/adapters/db/prisma-unit-of-work.js';
+import { createApp } from '../../src/adapters/http/app.js';
+import { identity, requireUser } from '../../src/adapters/http/auth.js';
+import { input, validate } from '../../src/adapters/http/validate.js';
+import { IntegrationEventMapper } from '../../src/application/integration-events.js';
+import type { EventRepository, UnitOfWork } from '../../src/application/ports.js';
+import { EventNotFoundError } from '../../src/domain/errors.js';
+import { CancellationReason } from '../../src/domain/event-lifecycle.js';
+import { describeDb, testPrisma, truncateAll } from '../support/db.js';
+import { aDraft, anEvent } from '../support/events.js';
+
+// --- application/queries/<op>.ts: a query reads through a port ---------------------------
+class ExampleGetEvent {
+  constructor(private readonly events: EventRepository) {}
+
+  async execute(eventId: string, userId: string | undefined) {
+    const event = await this.events.findById(eventId);
+    if (!event || !event.isVisibleTo(userId)) throw new EventNotFoundError(eventId);
+    return event.toSnapshot();
+  }
+}
+
+// --- application/commands/<op>.ts: load, check, one aggregate method, save + outbox in one tx --
+class ExampleCancelEvent {
+  constructor(
+    private readonly uow: UnitOfWork,
+    private readonly mapper: IntegrationEventMapper,
+  ) {}
+
+  execute(eventId: string, userId: string, reason: string): Promise<void> {
+    return this.uow.run(async (tx) => {
+      const event = await tx.events.findById(eventId);
+      if (!event) throw new EventNotFoundError(eventId);
+      event.assertOwnedBy(userId);
+      event.cancel(CancellationReason.of(reason));
+      await tx.events.update(event);
+      await tx.outbox.add(this.mapper.toOutboxMessages(event.pullDomainEvents()));
+    });
+  }
+}
+
+// --- adapters/http/<feature>-router.ts: caller rule → validate → use case → response ----------
+const eventIdParams = z.object({ eventId: z.string().min(1) });
+const cancelBody = z.object({ reason: z.string().min(1) });
+
+function exampleRoutes(getEvent: ExampleGetEvent, cancelEvent: ExampleCancelEvent) {
+  return (app: Express): void => {
+    app.get('/example/events/:eventId', validate({ params: eventIdParams }), async (_req, res) => {
+      const { params } = input<unknown, z.infer<typeof eventIdParams>>(res);
+      res.json(await getEvent.execute(params.eventId, identity(res).userId));
+    });
+    app.post(
+      '/example/events/:eventId/cancel',
+      requireUser,
+      validate({ params: eventIdParams, body: cancelBody }),
+      async (_req, res) => {
+        const { params, body } = input<z.infer<typeof cancelBody>, z.infer<typeof eventIdParams>>(
+          res,
+        );
+        await cancelEvent.execute(params.eventId, identity(res).userId!, body.reason);
+        res.status(204).end();
+      },
+    );
+  };
+}
+
+describeDb('example endpoint (pattern to copy)', () => {
+  const prisma = testPrisma();
+  const repo = new PrismaEventRepository(prisma);
+  // --- main/api.ts: the composition root wires adapters into use cases into routes ----------
+  const app = createApp({
+    logger: pino({ level: 'silent' }),
+    registerRoutes: exampleRoutes(
+      new ExampleGetEvent(repo),
+      new ExampleCancelEvent(new PrismaUnitOfWork(prisma), new IntegrationEventMapper()),
+    ),
+  });
+
+  beforeEach(() => truncateAll(prisma));
+  afterAll(() => prisma.$disconnect());
+
+  it('query: a published event is public', async () => {
+    const event = anEvent();
+    await repo.add(event);
+    const res = await request(app).get(`/example/events/${event.eventId}`);
+    expect(res.status).toBe(200);
+    expect(res.body.eventId).toBe(event.eventId);
+  });
+
+  it('query: a draft is visible only to its owner (404 for anyone else)', async () => {
+    const draft = aDraft({ promoterId: 'owner' });
+    await repo.add(draft);
+    expect((await request(app).get(`/example/events/${draft.eventId}`)).status).toBe(404);
+    const own = await request(app)
+      .get(`/example/events/${draft.eventId}`)
+      .set('X-User-Id', 'owner');
+    expect(own.status).toBe(200);
+  });
+
+  it('command: cancels and writes EventCancelled to the outbox in the same transaction', async () => {
+    const event = anEvent({ promoterId: 'owner' });
+    await repo.add(event);
+    const res = await request(app)
+      .post(`/example/events/${event.eventId}/cancel`)
+      .set('X-User-Id', 'owner')
+      .send({ reason: 'Artist ill' });
+    expect(res.status).toBe(204);
+    expect((await repo.findById(event.eventId))?.status).toBe('CANCELLED');
+    const outbox = await prisma.outboxMessage.findMany();
+    expect(outbox.map((m) => m.type)).toEqual(['EventCancelled']);
+  });
+
+  it('command: 401 without a user, 403 problem for a non-owner, 400 for a bad body', async () => {
+    const event = anEvent({ promoterId: 'owner' });
+    await repo.add(event);
+    const url = `/example/events/${event.eventId}/cancel`;
+    expect((await request(app).post(url).send({ reason: 'x' })).status).toBe(401);
+    const other = await request(app).post(url).set('X-User-Id', 'someone').send({ reason: 'x' });
+    expect(other.status).toBe(403);
+    expect(other.body.type).toBe('urn:group2:problem:not-event-owner');
+    expect((await request(app).post(url).set('X-User-Id', 'owner').send({})).status).toBe(400);
+    expect(await prisma.outboxMessage.count()).toBe(0);
+  });
+});
