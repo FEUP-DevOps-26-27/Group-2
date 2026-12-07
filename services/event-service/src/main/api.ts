@@ -1,4 +1,3 @@
-import type { Express } from 'express';
 import { createPrismaClient, databaseReadinessCheck } from '../adapters/db/prisma-client.js';
 import { PrismaEventRepository } from '../adapters/db/prisma-event-repository.js';
 import { PrismaUnitOfWork } from '../adapters/db/prisma-unit-of-work.js';
@@ -8,6 +7,7 @@ import { HttpReviewsClient } from '../adapters/clients/reviews-client.js';
 import { HttpTicketsClient } from '../adapters/clients/tickets-client.js';
 import { ResilientHttpClient } from '../adapters/clients/http-client.js';
 import { createApp } from '../adapters/http/app.js';
+import type { BoundRoute } from '../adapters/http/route.js';
 import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
@@ -68,33 +68,32 @@ const reviews = new HttpReviewsClient(
 const bookingFlow = new BookingFlow(places, logger);
 const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logger);
 
-function registerRoutes(app: Express): void {
-  // Mount each feature router here, built from the use cases it needs, e.g.
-  //   app.use(eventsRouter({
-  //     createEvent: new CreateEvent(unitOfWork, integrationEvents),
-  //     bookPlace: new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
-  //     getEventDetails: new GetEventDetails(events, tickets, reviews, placeCopyRefresh),
-  //     listMyEvents: new ListMyEvents(events, placeCopyRefresh),
-  //     ...
-  //   }));
-  void app;
-  void events;
-  void unitOfWork;
-  void integrationEvents;
-  void promoters;
-  void places;
-  void tickets;
-  void reviews;
-  void bookingFlow;
-  void placeCopyRefresh;
-}
+// Feature routes: bind each documented definition (adapters/http/routes/) to its use case, e.g.
+//   routes: [
+//     bind(createEventRoute, (input, res) => createEvent.execute(...)),
+//     bind(bookPlaceRoute, (input, res) => bookPlace.execute(...)),
+//     ...
+//   ]
+// with createEvent = new CreateEvent(unitOfWork, integrationEvents),
+//      bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
+//      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
+const routes: BoundRoute[] = [];
+void events;
+void unitOfWork;
+void integrationEvents;
+void promoters;
+void places;
+void tickets;
+void reviews;
+void bookingFlow;
+void placeCopyRefresh;
 
 const app = createApp({
   logger,
   // Only the database: a dependency that is down is answered with 503 per request (breaker), and
   // must not take the whole API (and the other Group 5-free endpoints) out of rotation.
   readinessChecks: [databaseReadinessCheck(prisma)],
-  registerRoutes,
+  routes,
   metrics,
   exposeErrors: config.NODE_ENV !== 'production',
 });

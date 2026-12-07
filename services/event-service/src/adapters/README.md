@@ -4,7 +4,7 @@ Implement the ports from `application/` and talk to the outside world. To add a 
 subfolder here and wire it in `main/`. Suggested subfolders (create them when you need them):
 
 - `http/`: Express app (platform code already here), feature routers registered through
-  `createApp({ registerRoutes })`, auth middleware (`X-User-Id` from the Gateway, `X-Service-Name` from
+  `createApp({ routes })` (bound route definitions), auth middleware (`X-User-Id` from the Gateway, `X-Service-Name` from
   services), and error mapping to problem+json (see the table in design doc section 7).
 - `db/`: Prisma repositories. Tables owned by this service: `event`, `outbox` (transactional outbox) and
   `processed_message` (idempotent consumer). Schema and migrations live in `prisma/`.

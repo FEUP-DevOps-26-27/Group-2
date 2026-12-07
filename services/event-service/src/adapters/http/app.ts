@@ -4,6 +4,16 @@ import type { Logger } from '../../shared/logger.js';
 import { identify } from './auth.js';
 import { errorHandler, notFoundHandler } from './problem.js';
 import { requestId } from './request-id.js';
+import { buildOpenApiDocument } from './openapi-document.js';
+import { bind, type BoundRoute, type RouteDefinition } from './route.js';
+import { apiRoutes, EVENT_SERVICE_API_INFO } from './routes/index.js';
+import {
+  liveRoute,
+  metricsRoute,
+  openApiRoute,
+  platformRoutes,
+  readyRoute,
+} from './routes/platform.routes.js';
 
 export interface ReadinessCheck {
   name: string;
@@ -13,8 +23,10 @@ export interface ReadinessCheck {
 export interface AppDeps {
   logger: Logger;
   readinessChecks?: ReadinessCheck[];
-  /** Extension point: mount feature routers here (called before the 404/error handlers). */
-  registerRoutes?: (app: Express) => void;
+  /** Feature routes, each a definition bound to its handler (mounted before the 404/error handlers). */
+  routes?: BoundRoute[];
+  /** Every definition that may be mounted and is published in `/openapi.json`. */
+  documentedRoutes?: readonly RouteDefinition[];
   /** Include error messages in 500 responses (never in production). */
   exposeErrors?: boolean;
   /** When given, every request is recorded and `GET /metrics` is served. */
@@ -53,7 +65,25 @@ const RouteTemplate = {
 };
 
 export function createApp(deps: AppDeps): Express {
-  const { logger, readinessChecks = [], registerRoutes, exposeErrors = false, metrics } = deps;
+  const {
+    logger,
+    readinessChecks = [],
+    routes = [],
+    documentedRoutes = apiRoutes,
+    exposeErrors = false,
+    metrics,
+  } = deps;
+  for (const { definition } of routes) {
+    if (!documentedRoutes.includes(definition)) {
+      throw new Error(
+        `Route ${definition.method.toUpperCase()} ${definition.path} is not in the documented routes (src/adapters/http/routes/index.ts)`,
+      );
+    }
+  }
+  const openApiDocument = buildOpenApiDocument(
+    [...platformRoutes, ...documentedRoutes],
+    EVENT_SERVICE_API_INFO,
+  );
   const app = express();
   app.disable('x-powered-by');
 
@@ -75,35 +105,41 @@ export function createApp(deps: AppDeps): Express {
     next();
   });
 
-  app.get('/health/live', (_req, res) => {
-    res.json({ status: 'ok' });
-  });
-
-  app.get('/health/ready', async (_req, res) => {
-    const checks = await Promise.all(
-      readinessChecks.map(async ({ name, check }) => {
-        try {
-          await check();
-          return { name, status: 'ok' as const };
-        } catch (err) {
-          const error = err instanceof Error ? err.message : String(err);
-          return { name, status: 'failed' as const, error };
-        }
+  const platform: BoundRoute[] = [
+    bind(liveRoute, (_input, res) => {
+      res.json({ status: 'ok' });
+    }),
+    bind(readyRoute, async (_input, res) => {
+      const checks = await Promise.all(
+        readinessChecks.map(async ({ name, check }) => {
+          try {
+            await check();
+            return { name, status: 'ok' as const };
+          } catch (err) {
+            const error = err instanceof Error ? err.message : String(err);
+            return { name, status: 'failed' as const, error };
+          }
+        }),
+      );
+      const ok = checks.every((c) => c.status === 'ok');
+      res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'unavailable', checks });
+    }),
+    bind(openApiRoute, (_input, res) => {
+      res.json(openApiDocument);
+    }),
+  ];
+  if (metrics) {
+    platform.push(
+      bind(metricsRoute, async (_input, res) => {
+        const { contentType, body } = await metrics.render();
+        res.type(contentType).send(body);
       }),
     );
-    const ok = checks.every((c) => c.status === 'ok');
-    res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'unavailable', checks });
-  });
-
-  if (metrics) {
-    app.get('/metrics', async (_req, res) => {
-      const { contentType, body } = await metrics.render();
-      res.type(contentType).send(body);
-    });
   }
 
-  // Mount feature routers here (e.g. app.use('/events', eventsRouter)).
-  registerRoutes?.(app);
+  for (const { definition, handler } of [...platform, ...routes]) {
+    app[definition.method](definition.path, ...handler);
+  }
 
   app.use((_req, res, next) => {
     RouteTemplate.clear(res);

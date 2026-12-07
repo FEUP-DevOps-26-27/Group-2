@@ -1,9 +1,9 @@
-import { Router, type Express } from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/adapters/http/app.js';
 import { ServiceMetrics } from '../../src/adapters/observability/metrics.js';
 import { createLogger } from '../../src/shared/logger.js';
+import { appWith, rawRoute } from '../support/raw-routes.js';
 
 const logger = createLogger({ level: 'silent', nodeEnv: 'test' });
 
@@ -31,34 +31,33 @@ describe('GET /metrics', () => {
     expect(res.text).not.toContain('/nope');
   });
 
-  const mountEvents = (a: Express): void => {
-    const router = Router();
-    router.get('/:eventId', (req, res) => {
+  const eventRoutes = [
+    rawRoute('get', '/events/:eventId', (req, res) => {
       if (req.params['eventId'] === 'boom') throw new Error('boom');
       res.json({});
-    });
-    router.get('/:eventId/fall-through', (_q, _r, next) => {
+    }),
+    rawRoute('get', '/events/:eventId/fall-through', (_q, _r, next) => {
       next();
-    });
-    a.use('/events', router);
-  };
+    }),
+  ];
+  const eventsApp = () => appWith({ logger, metrics: new ServiceMetrics() }, ...eventRoutes);
 
-  it('keeps the template for routes mounted with a base path', async () => {
-    const app = createApp({ logger, metrics: new ServiceMetrics(), registerRoutes: mountEvents });
+  it('keeps the full template of a parameterised route', async () => {
+    const app = eventsApp();
     await request(app).get('/events/abc');
     const res = await request(app).get('/metrics');
     expect(res.text).toContain('route="/events/:eventId",status_code="200"');
   });
 
   it('keeps the full template when the handler throws', async () => {
-    const app = createApp({ logger, metrics: new ServiceMetrics(), registerRoutes: mountEvents });
+    const app = eventsApp();
     await request(app).get('/events/boom');
     const res = await request(app).get('/metrics');
     expect(res.text).toContain('route="/events/:eventId",status_code="500"');
   });
 
   it('labels a miss inside a mounted router, or a fall-through, as unmatched', async () => {
-    const app = createApp({ logger, metrics: new ServiceMetrics(), registerRoutes: mountEvents });
+    const app = eventsApp();
     await request(app).post('/events/abc');
     await request(app).get('/events/abc/fall-through');
     await request(app).get('/events/abc/def/ghi');

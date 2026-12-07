@@ -1,7 +1,6 @@
 // Worked example for endpoint authors (see README "How to add an endpoint"). The routes below
 // exist only in this test, so no real issue is taken; real commands/queries live in
 // src/application and real routers in src/adapters/http.
-import type { Express } from 'express';
 import { pino } from 'pino';
 import request from 'supertest';
 import { afterAll, beforeEach, expect, it } from 'vitest';
@@ -9,8 +8,8 @@ import { z } from 'zod';
 import { PrismaEventRepository } from '../../src/adapters/db/prisma-event-repository.js';
 import { PrismaUnitOfWork } from '../../src/adapters/db/prisma-unit-of-work.js';
 import { createApp } from '../../src/adapters/http/app.js';
-import { identity, requireUser } from '../../src/adapters/http/auth.js';
-import { input, validate } from '../../src/adapters/http/validate.js';
+import { identity } from '../../src/adapters/http/auth.js';
+import { bind, defineRoute, jsonResponse, problemResponse } from '../../src/adapters/http/route.js';
 import { IntegrationEventMapper } from '../../src/application/integration-events.js';
 import type { EventRepository, UnitOfWork } from '../../src/application/ports.js';
 import { EventNotFoundError } from '../../src/domain/errors.js';
@@ -48,29 +47,52 @@ class ExampleCancelEvent {
   }
 }
 
-// --- adapters/http/<feature>-router.ts: caller rule → validate → use case → response ----------
+// --- adapters/http/routes/<feature>.routes.ts: the documented contract (schemas, auth, responses) --
 const eventIdParams = z.object({ eventId: z.string().min(1) });
 const cancelBody = z.object({ reason: z.string().min(1) });
 
+const getEventRoute = defineRoute({
+  operationId: 'exampleGetEvent',
+  method: 'get',
+  path: '/example/events/:eventId',
+  summary: 'Get an event',
+  tags: ['Example'],
+  auth: 'public',
+  request: { params: eventIdParams },
+  responses: {
+    200: jsonResponse(z.object({ eventId: z.string() }).loose(), 'The event.'),
+    404: problemResponse('The event does not exist or is not visible to the caller.'),
+  },
+});
+
+const cancelEventRoute = defineRoute({
+  operationId: 'exampleCancelEvent',
+  method: 'post',
+  path: '/example/events/:eventId/cancel',
+  summary: 'Cancel an event',
+  tags: ['Example'],
+  auth: 'user',
+  request: { params: eventIdParams, body: cancelBody },
+  responses: {
+    204: { description: 'The event is cancelled.' },
+    403: problemResponse('The caller does not own the event.'),
+    404: problemResponse('The event does not exist.'),
+  },
+});
+
+const exampleDefinitions = [getEventRoute, cancelEventRoute];
+
+// --- main/api.ts: bind each definition to a handler (caller rule and validation come from it) ----
 function exampleRoutes(getEvent: ExampleGetEvent, cancelEvent: ExampleCancelEvent) {
-  return (app: Express): void => {
-    app.get('/example/events/:eventId', validate({ params: eventIdParams }), async (_req, res) => {
-      const { params } = input<unknown, z.infer<typeof eventIdParams>>(res);
+  return [
+    bind(getEventRoute, async ({ params }, res) => {
       res.json(await getEvent.execute(params.eventId, identity(res).userId));
-    });
-    app.post(
-      '/example/events/:eventId/cancel',
-      requireUser,
-      validate({ params: eventIdParams, body: cancelBody }),
-      async (_req, res) => {
-        const { params, body } = input<z.infer<typeof cancelBody>, z.infer<typeof eventIdParams>>(
-          res,
-        );
-        await cancelEvent.execute(params.eventId, identity(res).userId!, body.reason);
-        res.status(204).end();
-      },
-    );
-  };
+    }),
+    bind(cancelEventRoute, async ({ params, body }, res) => {
+      await cancelEvent.execute(params.eventId, identity(res).userId!, body.reason);
+      res.status(204).end();
+    }),
+  ];
 }
 
 describeDb('example endpoint (pattern to copy)', () => {
@@ -79,10 +101,11 @@ describeDb('example endpoint (pattern to copy)', () => {
   // --- main/api.ts: the composition root wires adapters into use cases into routes ----------
   const app = createApp({
     logger: pino({ level: 'silent' }),
-    registerRoutes: exampleRoutes(
+    routes: exampleRoutes(
       new ExampleGetEvent(repo),
       new ExampleCancelEvent(new PrismaUnitOfWork(prisma), new IntegrationEventMapper()),
     ),
+    documentedRoutes: exampleDefinitions,
   });
 
   beforeEach(() => truncateAll(prisma));

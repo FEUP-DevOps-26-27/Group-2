@@ -1,31 +1,29 @@
 import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../../src/adapters/http/app.js';
 import {
   identity,
   requireCaller,
   requireService,
   requireUser,
 } from '../../../src/adapters/http/auth.js';
+import { appWith, rawRoute } from '../../support/raw-routes.js';
 
-const app = createApp({
-  logger: pino({ level: 'silent' }),
-  registerRoutes: (a) => {
-    a.get('/user', requireUser, (_req, res) => {
-      res.json(identity(res));
-    });
-    a.get('/reviews-only', requireService('reviews'), (_req, res) => {
-      res.json(identity(res));
-    });
-    a.get('/anyone', requireCaller, (_req, res) => {
-      res.json(identity(res));
-    });
-    a.get('/public', (_req, res) => {
-      res.json(identity(res));
-    });
-  },
-});
+const app = appWith(
+  { logger: pino({ level: 'silent' }) },
+  rawRoute('get', '/user', requireUser, (_req, res) => {
+    res.json(identity(res));
+  }),
+  rawRoute('get', '/reviews-only', requireService('reviews'), (_req, res) => {
+    res.json(identity(res));
+  }),
+  rawRoute('get', '/anyone', requireCaller, (_req, res) => {
+    res.json(identity(res));
+  }),
+  rawRoute('get', '/public', (_req, res) => {
+    res.json(identity(res));
+  }),
+);
 
 describe('caller rules', () => {
   it('requireUser: 401 problem+json without X-User-Id', async () => {
