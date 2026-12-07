@@ -13,7 +13,10 @@
     "test:coverage": "vitest run --coverage",
     "pretypecheck": "prisma generate",
     "pretest": "prisma generate",
-    "pretest:coverage": "prisma generate"
+    "pretest:coverage": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy"
   },
   "dependencies": {
     "@prisma/adapter-pg": "~7.10.1",
