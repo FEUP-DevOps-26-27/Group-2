@@ -31,7 +31,10 @@ const app = createApp({
     },
   ],
   registerRoutes: (expressApp) => {
-    expressApp.use('/promoters', createPromotersRouter({ registerPromoter, updatePromoterProfile }));
+    expressApp.use(
+      '/promoters',
+      createPromotersRouter({ registerPromoter, updatePromoterProfile }),
+    );
   },
 });
 
