@@ -18,7 +18,9 @@
     "pretest:coverage": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "prisma migrate deploy",
+    "openapi": "tsx src/main/openapi.ts",
+    "openapi:check": "tsx src/main/openapi.ts --check"
   },
   "dependencies": {
     "@group2/contracts": "*",

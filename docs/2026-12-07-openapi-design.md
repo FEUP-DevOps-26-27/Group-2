@@ -1,6 +1,6 @@
 # OpenAPI from Zod (event-service)
 
-Date: 2026-12-07. Status: proposed.
+Date: 2026-12-07. Status: implemented.
 
 ## Why
 

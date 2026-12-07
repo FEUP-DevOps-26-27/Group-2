@@ -28,6 +28,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run openapi:check
       - run: npm run test:coverage
       - name: Upload coverage
         if: always()

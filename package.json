@@ -23,7 +23,9 @@
     "test": "npm run test --workspaces --if-present",
     "test:coverage": "npm run test:coverage --workspaces --if-present",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "openapi": "npm run openapi --workspaces --if-present",
+    "openapi:check": "npm run openapi:check --workspaces --if-present"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.0",
