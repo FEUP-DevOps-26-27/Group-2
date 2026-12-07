@@ -4,17 +4,19 @@ import { InMemoryPromoterRepository } from '../../src/adapters/db/in-memory-prom
 import { createApp } from '../../src/adapters/http/app.js';
 import { createPromotersRouter } from '../../src/adapters/http/promoters-router.js';
 import { RegisterPromoter } from '../../src/application/commands/register-promoter.js';
+import { UpdatePromoterProfile } from '../../src/application/commands/update-promoter-profile.js';
 import { createLogger } from '../../src/shared/logger.js';
 
 function buildTestApp() {
   const logger = createLogger({ LOG_LEVEL: 'silent', NODE_ENV: 'test' });
   const promoterRepository = new InMemoryPromoterRepository();
   const registerPromoter = new RegisterPromoter(promoterRepository);
+  const updatePromoterProfile = new UpdatePromoterProfile(promoterRepository);
 
   return createApp({
     logger,
     registerRoutes: (app) => {
-      app.use('/promoters', createPromotersRouter({ registerPromoter }));
+      app.use('/promoters', createPromotersRouter({ registerPromoter, updatePromoterProfile }));
     },
   });
 }
@@ -129,6 +131,119 @@ describe('POST /promoters', () => {
       status: 400,
       title: 'Bad Request',
       instance: '/promoters',
+    });
+  });
+});
+
+describe('PUT /promoters/me', () => {
+  it('updates taxId and contactEmail and returns 200', async () => {
+    const app = buildTestApp();
+
+    await request(app)
+      .post('/promoters')
+      .set('X-User-Id', 'user-123')
+      .send({ taxId: '123456789', contactEmail: 'old@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .put('/promoters/me')
+      .set('X-User-Id', 'user-123')
+      .send({ taxId: '501442600', contactEmail: 'new@example.com' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      promoterId: 'user-123',
+      taxId: '501442600',
+      contactEmail: 'new@example.com',
+    });
+  });
+
+  it('returns 404 problem+json when user is not a promoter', async () => {
+    const app = buildTestApp();
+
+    const res = await request(app)
+      .put('/promoters/me')
+      .set('X-User-Id', 'non-promoter')
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' });
+
+    expect(res.status).toBe(404);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.body).toMatchObject({
+      type: 'urn:problem-type:promoter-not-found',
+      status: 404,
+      title: 'Not Found',
+      instance: '/promoters/me',
+    });
+  });
+
+  it('returns 400 problem+json for invalid NIF', async () => {
+    const app = buildTestApp();
+
+    await request(app)
+      .post('/promoters')
+      .set('X-User-Id', 'user-123')
+      .send({ taxId: '123456789', contactEmail: 'old@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .put('/promoters/me')
+      .set('X-User-Id', 'user-123')
+      .send({ taxId: '123456780', contactEmail: 'new@example.com' });
+
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.body).toMatchObject({
+      type: 'urn:problem-type:invalid-tax-id',
+      status: 400,
+      title: 'Bad Request',
+      instance: '/promoters/me',
+    });
+    expect(res.body.detail).toContain('Invalid tax ID (NIF)');
+  });
+
+  it('returns 409 problem+json when NIF is already registered by another promoter', async () => {
+    const app = buildTestApp();
+
+    await request(app)
+      .post('/promoters')
+      .set('X-User-Id', 'user-123')
+      .send({ taxId: '123456789', contactEmail: 'first@example.com' })
+      .expect(201);
+
+    await request(app)
+      .post('/promoters')
+      .set('X-User-Id', 'user-456')
+      .send({ taxId: '501442600', contactEmail: 'second@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .put('/promoters/me')
+      .set('X-User-Id', 'user-123')
+      .send({ taxId: '501442600', contactEmail: 'first@example.com' });
+
+    expect(res.status).toBe(409);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.body).toMatchObject({
+      type: 'urn:problem-type:tax-id-already-registered',
+      status: 409,
+      title: 'Conflict',
+      instance: '/promoters/me',
+    });
+  });
+
+  it('returns 401 problem+json when X-User-Id header is missing', async () => {
+    const app = buildTestApp();
+
+    const res = await request(app)
+      .put('/promoters/me')
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' });
+
+    expect(res.status).toBe(401);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.body).toMatchObject({
+      status: 401,
+      title: 'Unauthorized',
+      instance: '/promoters/me',
     });
   });
 });

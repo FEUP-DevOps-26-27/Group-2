@@ -106,6 +106,24 @@ export class Promoter {
    * getTaxId (spec §2.1): the promoter's own user or the Group 3 (Tickets & Billing) service,
    * otherwise 403. The billing service's name is still open (design doc Q6), so it comes from
    * config.
+Service: Promoter Service
+Operation: updatePromoterProfile(taxId, contactEmail)
+Endpoint: PUT /promoters/me
+Access: Promoter (X-User-Id forwarded by Group 4 Gateway)
+Preconditions
+
+    The user is a promoter.
+    A new taxId must be valid and not already registered.
+
+Postconditions
+
+    taxId and contactEmail updated.
+
+Acceptance Criteria
+
+    PUT /promoters/me implemented.
+    Validates NIF format and uniqueness (problem+json RFC 9457 on error).
+    Unit/integration tests covering success, non-promoter, and invalid/duplicate NIF.
    */
   assertCanReadTaxId(caller: Caller, billingServiceName: string): void {
     if (this.isOwnedBy(caller) || caller.isService(billingServiceName)) return;

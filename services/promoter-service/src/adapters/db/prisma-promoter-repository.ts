@@ -11,12 +11,12 @@ export class PrismaPromoterRepository implements PromoterRepository {
 
   async findById(promoterId: string): Promise<Promoter | null> {
     const row = await this.prisma.promoter.findUnique({ where: { promoterId } });
-    return row ? Promoter.fromSnapshot(row) : null;
+    return row ? Promoter.fromSnapshot({ ...row, version: 0 }) : null;
   }
 
   async findByTaxId(taxId: string): Promise<Promoter | null> {
     const row = await this.prisma.promoter.findUnique({ where: { taxId } });
-    return row ? Promoter.fromSnapshot(row) : null;
+    return row ? Promoter.fromSnapshot({ ...row, version: 0 }) : null;
   }
 
   async save(promoter: Promoter): Promise<void> {
@@ -27,12 +27,10 @@ export class PrismaPromoterRepository implements PromoterRepository {
         promoterId: snapshot.promoterId,
         taxId: snapshot.taxId,
         contactEmail: snapshot.contactEmail,
-        version: snapshot.version,
       },
       update: {
         taxId: snapshot.taxId,
         contactEmail: snapshot.contactEmail,
-        version: snapshot.version,
       },
     });
   }

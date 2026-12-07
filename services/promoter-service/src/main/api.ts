@@ -6,6 +6,7 @@ import { PrismaPromoterRepository } from '../adapters/db/prisma-promoter-reposit
 import { createApp } from '../adapters/http/app.js';
 import { createPromotersRouter } from '../adapters/http/promoters-router.js';
 import { RegisterPromoter } from '../application/commands/register-promoter.js';
+import { UpdatePromoterProfile } from '../application/commands/update-promoter-profile.js';
 import { loadConfig } from '../config.js';
 import { createLogger } from '../shared/logger.js';
 
@@ -17,6 +18,7 @@ const prisma = new PrismaClient({
 });
 const promoterRepository = new PrismaPromoterRepository(prisma);
 const registerPromoter = new RegisterPromoter(promoterRepository);
+const updatePromoterProfile = new UpdatePromoterProfile(promoterRepository);
 
 const app = createApp({
   logger,
@@ -29,7 +31,7 @@ const app = createApp({
     },
   ],
   registerRoutes: (expressApp) => {
-    expressApp.use('/promoters', createPromotersRouter({ registerPromoter }));
+    expressApp.use('/promoters', createPromotersRouter({ registerPromoter, updatePromoterProfile }));
   },
 });
 

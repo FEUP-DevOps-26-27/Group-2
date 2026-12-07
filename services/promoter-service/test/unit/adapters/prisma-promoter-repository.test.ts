@@ -37,7 +37,6 @@ describe('PrismaPromoterRepository', () => {
       promoterId: 'user-1',
       taxId: '123456789',
       contactEmail: 'promoter@example.com',
-      version: 0,
     });
     const repo = new PrismaPromoterRepository(prisma);
 
@@ -78,12 +77,10 @@ describe('PrismaPromoterRepository', () => {
         promoterId: 'user-1',
         taxId: '123456789',
         contactEmail: 'promoter@example.com',
-        version: 0,
       },
       update: {
         taxId: '123456789',
         contactEmail: 'promoter@example.com',
-        version: 0,
       },
     });
   });
