@@ -34,9 +34,10 @@ export interface AppDeps {
 }
 
 /**
- * Records the route template (mount path + route path) the moment Express matches a route.
- * Express resets `req.baseUrl` when a request leaves a mounted router (after an error or a
- * fall-through), so reading `req.baseUrl + req.route.path` at 'finish' would lose the mount path.
+ * Records the route template (`/events/:eventId`) the moment Express matches a route. Every route
+ * is mounted on the app itself, so the template is the route's path. The router never resets
+ * `req.route` after a fall-through or an error, so `clear` (after the routes) is what labels a
+ * request no route handled as `unmatched`.
  */
 const RouteTemplate = {
   KEY: 'routeTemplate',
@@ -49,7 +50,7 @@ const RouteTemplate = {
       get: () => matched,
       set: (route: { path?: unknown } | undefined) => {
         matched = route;
-        if (route) res.locals[RouteTemplate.KEY] = req.baseUrl + String(route.path);
+        if (route) res.locals[RouteTemplate.KEY] = String(route.path);
       },
     });
   },
@@ -80,10 +81,16 @@ export function createApp(deps: AppDeps): Express {
       );
     }
   }
-  const openApiDocument = buildOpenApiDocument(
-    [...platformRoutes, ...documentedRoutes],
-    EVENT_SERVICE_API_INFO,
-  );
+  const unbound = documentedRoutes.filter((d) => !routes.some((r) => r.definition === d));
+  if (unbound.length > 0) {
+    logger.warn(
+      { routes: unbound.map((d) => `${d.method.toUpperCase()} ${d.path}`) },
+      'Documented routes are not bound to a handler: they are published but answer 404',
+    );
+  }
+  const openApiDocument: Record<string, unknown> = {
+    ...buildOpenApiDocument([...platformRoutes, ...documentedRoutes], EVENT_SERVICE_API_INFO),
+  };
   const app = express();
   app.disable('x-powered-by');
 

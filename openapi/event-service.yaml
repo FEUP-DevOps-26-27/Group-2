@@ -3,6 +3,9 @@ info:
   title: Event Management Service API
   version: 0.1.0
   description: HTTP API of the Event Management Service (Group 2).
+servers:
+  - url: /
+    description: Behind the Group 4 API Gateway
 paths:
   /health/live:
     get:
@@ -10,16 +13,15 @@ paths:
       summary: Liveness probe
       tags:
         - Platform
+      security: []
       parameters:
-        - in: header
-          name: X-Request-Id
-          schema:
-            description: Correlation id of the request; generated when the caller does not send one.
-            type: string
-          description: Correlation id of the request; generated when the caller does not send one.
+        - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
           description: The process is alive.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
@@ -33,6 +35,9 @@ paths:
                 additionalProperties: false
         "500":
           description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/problem+json:
               schema:
@@ -43,16 +48,15 @@ paths:
       summary: Readiness probe
       tags:
         - Platform
+      security: []
       parameters:
-        - in: header
-          name: X-Request-Id
-          schema:
-            description: Correlation id of the request; generated when the caller does not send one.
-            type: string
-          description: Correlation id of the request; generated when the caller does not send one.
+        - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
           description: Every readiness check passed.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
@@ -87,12 +91,18 @@ paths:
                 additionalProperties: false
         "500":
           description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
         "503":
           description: At least one readiness check failed.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
@@ -131,22 +141,24 @@ paths:
       summary: Prometheus metrics
       tags:
         - Platform
+      security: []
       parameters:
-        - in: header
-          name: X-Request-Id
-          schema:
-            description: Correlation id of the request; generated when the caller does not send one.
-            type: string
-          description: Correlation id of the request; generated when the caller does not send one.
+        - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
           description: Metrics in the Prometheus exposition format.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             text/plain:
               schema:
                 type: string
         "500":
           description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/problem+json:
               schema:
@@ -157,16 +169,15 @@ paths:
       summary: OpenAPI document of this service
       tags:
         - Platform
+      security: []
       parameters:
-        - in: header
-          name: X-Request-Id
-          schema:
-            description: Correlation id of the request; generated when the caller does not send one.
-            type: string
-          description: Correlation id of the request; generated when the caller does not send one.
+        - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
           description: The OpenAPI 3.1 document.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
@@ -176,6 +187,9 @@ paths:
                 additionalProperties: {}
         "500":
           description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
           content:
             application/problem+json:
               schema:
@@ -223,3 +237,27 @@ components:
         - path
         - message
       additionalProperties: false
+  headers:
+    RequestId:
+      description: Correlation id of the request; generated when the caller does not send one.
+      required: true
+      schema:
+        type: string
+  parameters:
+    RequestId:
+      in: header
+      name: X-Request-Id
+      schema:
+        type: string
+      description: Correlation id of the request; generated when the caller does not send one.
+  securitySchemes:
+    userId:
+      type: apiKey
+      in: header
+      name: X-User-Id
+      description: "Identity of the end user, set by the Group 4 API Gateway after authenticating them. A trusted header, not a secret: the service must be reachable only through the Gateway (ADR 0004)."
+    serviceName:
+      type: apiKey
+      in: header
+      name: X-Service-Name
+      description: "Name of the calling service, set by services calling this one. A trusted header, not a secret: the service must be reachable only through the Gateway (ADR 0004)."

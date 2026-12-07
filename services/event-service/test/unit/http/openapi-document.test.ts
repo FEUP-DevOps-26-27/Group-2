@@ -50,7 +50,11 @@ const base = (over: Partial<RouteDefinition>): RouteDefinition => ({
 // Parsed JSON is untyped; the assertions below check the shape.
 type Loose = ReturnType<typeof JSON.parse>;
 const op = (doc: Loose, path: string, method: string): Loose => doc.paths[path][method];
-const headers = (o: Loose): Loose[] => (o.parameters ?? []).filter((p: Loose) => p.in === 'header');
+/** Header parameters: inline ones by name, shared ones by their components `$ref`. */
+const headerNames = (o: Loose): string[] =>
+  (o.parameters ?? [])
+    .filter((p: Loose) => p.in === 'header' || p.$ref)
+    .map((p: Loose) => p.$ref ?? p.name);
 
 describe('buildOpenApiDocument', () => {
   it('sets version and info', () => {
@@ -79,37 +83,75 @@ describe('buildOpenApiDocument', () => {
     expect(o.requestBody.content['application/json']).toBeDefined();
   });
 
-  it('adds X-User-Id for user auth', () => {
+  it('declares the Gateway identity headers as apiKey security schemes', () => {
+    const doc = buildOpenApiDocument([getEvent], info);
+    expect(doc.components?.securitySchemes).toEqual({
+      userId: expect.objectContaining({ type: 'apiKey', in: 'header', name: 'X-User-Id' }),
+      serviceName: expect.objectContaining({
+        type: 'apiKey',
+        in: 'header',
+        name: 'X-Service-Name',
+      }),
+    });
+    const userId = doc.components?.securitySchemes?.['userId'] as Loose;
+    expect(userId.description).toMatch(/Gateway/);
+    expect(userId.description).toMatch(/ADR 0004/);
+  });
+
+  it('requires the userId scheme for user auth, with no duplicate header parameter', () => {
     const o = op(buildOpenApiDocument([createEvent], info), '/events', 'post');
-    expect(o.parameters).toContainEqual(
-      expect.objectContaining({ in: 'header', name: 'X-User-Id', required: true }),
+    expect(o.security).toEqual([{ userId: [] }]);
+    expect(headerNames(o)).toEqual(['#/components/parameters/RequestId']);
+  });
+
+  it('accepts either scheme for caller auth', () => {
+    const o = op(buildOpenApiDocument([base({ auth: 'caller' })], info), '/x', 'get');
+    expect(o.security).toEqual([{ userId: [] }, { serviceName: [] }]);
+    expect(headerNames(o)).toEqual(['#/components/parameters/RequestId']);
+  });
+
+  it('requires the serviceName scheme and lists the allowed services', () => {
+    const doc = buildOpenApiDocument(
+      [base({ description: 'Does x.', auth: { services: ['tickets', 'reviews'] } })],
+      info,
     );
+    const o = op(doc, '/x', 'get');
+    expect(o.security).toEqual([{ serviceName: [] }]);
+    expect(o['x-allowed-services']).toEqual(['tickets', 'reviews']);
+    expect(o.description).toMatch(/^Does x\./);
+    expect(o.description).toContain('tickets, reviews');
+    expect(o.responses['403']).toBeDefined();
+    expect(headerNames(o)).toEqual(['#/components/parameters/RequestId']);
   });
 
-  it('makes both headers optional for caller auth', () => {
-    const doc = buildOpenApiDocument([base({ auth: 'caller' })], info);
-    const hs = headers(op(doc, '/x', 'get'));
-    const user = hs.find((h) => h.name === 'X-User-Id');
-    const svc = hs.find((h) => h.name === 'X-Service-Name');
-    expect(user.required).toBeFalsy();
-    expect(svc.required).toBeFalsy();
-    expect(user.description).toMatch(/one of/i);
+  it('marks public routes as needing no security', () => {
+    const o = op(buildOpenApiDocument([getEvent], info), '/events/{eventId}', 'get');
+    expect(o.security).toEqual([]);
+    expect(o['x-allowed-services']).toBeUndefined();
   });
 
-  it('requires X-Service-Name and lists the services', () => {
-    const doc = buildOpenApiDocument([base({ auth: { services: ['tickets', 'reviews'] } })], info);
-    const svc = headers(op(doc, '/x', 'get')).find((h) => h.name === 'X-Service-Name');
-    expect(svc.required).toBe(true);
-    expect(svc.description).toContain('tickets');
-    expect(svc.description).toContain('reviews');
-    expect(op(doc, '/x', 'get').responses['403']).toBeDefined();
+  it('shares X-Request-Id as an optional request parameter and a header of every response', () => {
+    const doc = buildOpenApiDocument([getEvent, createEvent], info);
+    expect(doc.components?.parameters?.['RequestId']).toMatchObject({
+      in: 'header',
+      name: 'X-Request-Id',
+    });
+    expect((doc.components?.parameters?.['RequestId'] as Loose).required).toBeFalsy();
+    expect(doc.components?.headers?.['RequestId']).toMatchObject({ required: true });
+    for (const o of [op(doc, '/events/{eventId}', 'get'), op(doc, '/events', 'post')]) {
+      expect(o.parameters).toContainEqual({ $ref: '#/components/parameters/RequestId' });
+      for (const response of Object.values<Loose>(o.responses)) {
+        expect(response.headers['X-Request-Id']).toEqual({
+          $ref: '#/components/headers/RequestId',
+        });
+      }
+    }
   });
 
-  it('adds only X-Request-Id for public routes', () => {
-    const names = headers(
-      op(buildOpenApiDocument([getEvent], info), '/events/{eventId}', 'get'),
-    ).map((h) => h.name);
-    expect(names).toEqual(['X-Request-Id']);
+  it('declares a relative server behind the Gateway', () => {
+    expect(buildOpenApiDocument([getEvent], info).servers).toEqual([
+      { url: '/', description: 'Behind the Group 4 API Gateway' },
+    ]);
   });
 
   it('adds automatic problem responses', () => {
@@ -175,6 +217,30 @@ describe('buildOpenApiDocument', () => {
   it('throws on duplicate method and path', () => {
     expect(() => buildOpenApiDocument([base({}), base({ operationId: 'other' })], info)).toThrow(
       'Duplicate route GET /x',
+    );
+  });
+
+  it('throws on paths that differ only in param names (one route to Express)', () => {
+    const byId = base({
+      path: '/e/:id',
+      request: { params: z.object({ id: z.string() }) },
+    });
+    const byEventId = base({
+      operationId: 'other',
+      path: '/e/:eventId',
+      request: { params: z.object({ eventId: z.string() }) },
+    });
+    expect(() => buildOpenApiDocument([byId, byEventId], info)).toThrow(
+      'Duplicate route GET /e/:eventId (same as /e/:id)',
+    );
+    expect(() =>
+      buildOpenApiDocument([byId, { ...byEventId, method: 'delete' }], info),
+    ).not.toThrow();
+  });
+
+  it('throws on a duplicate operationId', () => {
+    expect(() => buildOpenApiDocument([base({}), base({ path: '/y' })], info)).toThrow(
+      'Duplicate operationId op',
     );
   });
 

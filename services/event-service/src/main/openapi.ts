@@ -18,7 +18,11 @@ export class OpenApiGenerator {
       [...platformRoutes, ...apiRoutes],
       EVENT_SERVICE_API_INFO,
     );
-    return stringify(document, { lineWidth: 0 }).replaceAll('\r\n', '\n');
+    // Shared objects (the RequestId header, ...) are written out in full: no YAML anchors/aliases.
+    return stringify(document, { lineWidth: 0, aliasDuplicateObjects: false }).replaceAll(
+      '\r\n',
+      '\n',
+    );
   }
 
   /** Writes the file, or with `check` reports whether it is current. Returns the exit code. */

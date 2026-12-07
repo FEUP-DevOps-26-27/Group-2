@@ -28,7 +28,7 @@ const base = {
   path: '/things/:eventId',
   summary: 's',
   tags: ['t'],
-  responses: { 200: jsonResponse(z.object({}), 'ok') },
+  responses: { 200: jsonResponse(z.record(z.string(), z.unknown()), 'ok') },
 } as const;
 
 describe('toOpenApiPath', () => {
@@ -55,6 +55,36 @@ describe('defineRoute', () => {
         request: { params: z.object({ other: z.string() }) },
       }),
     ).toThrow(/eventId/);
+  });
+
+  it('throws when the params schema has a key that is not a path param', () => {
+    expect(() =>
+      defineRoute({
+        ...base,
+        auth: 'public',
+        path: '/events/:eventId',
+        request: { params: z.object({ eventId: z.string(), extra: z.string() }) },
+      }),
+    ).toThrow(/extra/);
+    expect(() =>
+      defineRoute({
+        ...base,
+        auth: 'public',
+        path: '/events',
+        request: { params: z.object({ eventId: z.string() }) },
+      }),
+    ).toThrow(/eventId/);
+  });
+
+  it('accepts params keys equal to the path params, in any order', () => {
+    expect(() =>
+      defineRoute({
+        ...base,
+        auth: 'public',
+        path: '/events/:eventId/places/:placeId',
+        request: { params: z.object({ placeId: z.string(), eventId: z.string() }) },
+      }),
+    ).not.toThrow();
   });
 
   it('throws on an empty operationId', () => {

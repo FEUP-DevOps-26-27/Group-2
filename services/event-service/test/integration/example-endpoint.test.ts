@@ -50,6 +50,11 @@ class ExampleCancelEvent {
 // --- adapters/http/routes/<feature>.routes.ts: the documented contract (schemas, auth, responses) --
 const eventIdParams = z.object({ eventId: z.string().min(1) });
 const cancelBody = z.object({ reason: z.string().min(1) });
+// The response is the contract, not the domain snapshot: map to it explicitly. A schema reused by
+// several routes gets `.meta({ id })` and becomes one `components.schemas` entry.
+const exampleEventSchema = z
+  .object({ eventId: z.string(), title: z.string(), status: z.string() })
+  .meta({ id: 'ExampleEvent' });
 
 const getEventRoute = defineRoute({
   operationId: 'exampleGetEvent',
@@ -60,7 +65,7 @@ const getEventRoute = defineRoute({
   auth: 'public',
   request: { params: eventIdParams },
   responses: {
-    200: jsonResponse(z.object({ eventId: z.string() }).loose(), 'The event.'),
+    200: jsonResponse(exampleEventSchema, 'The event.'),
     404: problemResponse('The event does not exist or is not visible to the caller.'),
   },
 });
@@ -83,10 +88,12 @@ const cancelEventRoute = defineRoute({
 const exampleDefinitions = [getEventRoute, cancelEventRoute];
 
 // --- main/api.ts: bind each definition to a handler (caller rule and validation come from it) ----
+// `params`/`body` are typed from the schemas, and `res.json` accepts only a declared JSON response.
 function exampleRoutes(getEvent: ExampleGetEvent, cancelEvent: ExampleCancelEvent) {
   return [
     bind(getEventRoute, async ({ params }, res) => {
-      res.json(await getEvent.execute(params.eventId, identity(res).userId));
+      const event = await getEvent.execute(params.eventId, identity(res).userId);
+      res.json({ eventId: event.eventId, title: event.title, status: event.status });
     }),
     bind(cancelEventRoute, async ({ params, body }, res) => {
       await cancelEvent.execute(params.eventId, identity(res).userId!, body.reason);

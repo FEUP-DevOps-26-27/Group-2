@@ -21,8 +21,11 @@ export const problemSchema = z
   })
   .meta({ id: 'Problem' });
 
+const TRUSTED =
+  'A trusted header, not a secret: the service must be reachable only through the Gateway (ADR 0004).';
+
 export const HEADER_DESCRIPTIONS: Record<'userId' | 'serviceName' | 'requestId', string> = {
-  userId: 'Identity of the end user, set by the Gateway after authenticating them.',
-  serviceName: 'Name of the calling service, set by services calling this one.',
+  userId: `Identity of the end user, set by the Group 4 API Gateway after authenticating them. ${TRUSTED}`,
+  serviceName: `Name of the calling service, set by services calling this one. ${TRUSTED}`,
   requestId: 'Correlation id of the request; generated when the caller does not send one.',
 };

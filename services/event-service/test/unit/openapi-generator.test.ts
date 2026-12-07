@@ -12,6 +12,14 @@ describe('OpenApiGenerator', () => {
     expect(text.endsWith('\n\n')).toBe(false);
   });
 
+  it('writes shared objects in full, without YAML anchors or aliases', () => {
+    const text = OpenApiGenerator.render();
+
+    expect(text).toContain('$ref: "#/components/headers/RequestId"');
+    expect(text).not.toMatch(/: [&*]a\d+/);
+    expect(text).not.toMatch(/- [&*]a\d+/);
+  });
+
   it('is deterministic', () => {
     expect(OpenApiGenerator.render()).toBe(OpenApiGenerator.render());
   });

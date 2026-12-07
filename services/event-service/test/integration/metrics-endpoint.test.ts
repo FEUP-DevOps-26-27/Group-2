@@ -56,7 +56,7 @@ describe('GET /metrics', () => {
     expect(res.text).toContain('route="/events/:eventId",status_code="500"');
   });
 
-  it('labels a miss inside a mounted router, or a fall-through, as unmatched', async () => {
+  it('labels an unknown method or path, or a fall-through from a handler, as unmatched', async () => {
     const app = eventsApp();
     await request(app).post('/events/abc');
     await request(app).get('/events/abc/fall-through');

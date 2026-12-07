@@ -1,20 +1,31 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { z, type ZodType } from 'zod';
+import type { z, ZodObject, ZodType } from 'zod';
 import { requireCaller, requireService, requireUser } from './auth.js';
 import { problemSchema } from './openapi-components.js';
 import { input, validate } from './validate.js';
 
 export type RouteAuth = 'public' | 'user' | 'caller' | { services: readonly string[] };
 
-export type ResponseSpec = {
+export interface ResponseSpec<S extends ZodType = ZodType, M extends string = string> {
   description: string;
-  content?: { mediaType: string; schema: ZodType };
-};
+  content?: { mediaType: M; schema: S };
+}
+
+/** Any `z.object(...)`, whatever its unknown-key mode (strip, strict, loose). */
+type ObjectSchema = ZodObject<z.core.$ZodShape, z.core.$ZodObjectConfig>;
+
+/** The request parts a route validates. Params and query are objects (one key per parameter). */
+export interface RouteRequest {
+  body?: ZodType;
+  params?: ObjectSchema;
+  query?: ObjectSchema;
+}
+
+export type RouteResponses = Readonly<Record<number, ResponseSpec>>;
 
 export interface RouteDefinition<
-  B extends ZodType = ZodType,
-  P extends ZodType = ZodType,
-  Q extends ZodType = ZodType,
+  Req extends RouteRequest = RouteRequest,
+  Res extends RouteResponses = RouteResponses,
 > {
   operationId: string;
   method: 'get' | 'post' | 'put' | 'delete';
@@ -22,58 +33,85 @@ export interface RouteDefinition<
   path: string;
   summary: string;
   description?: string;
-  tags: string[];
+  tags: readonly string[];
   auth: RouteAuth;
   callsOtherServices?: boolean;
-  request?: { body?: B; params?: P; query?: Q };
-  responses: Record<number, ResponseSpec>;
+  request?: Req;
+  responses: Res;
 }
 
 const pathParams = (path: string): string[] =>
   [...path.matchAll(/:(\w+)/g)].map((m) => m[1] as string);
 
-/** Identity function that infers the schemas and rejects an inconsistent definition. */
-export function defineRoute<B extends ZodType, P extends ZodType, Q extends ZodType>(
-  def: RouteDefinition<B, P, Q>,
-): RouteDefinition<B, P, Q> {
+/**
+ * Identity function that infers the schemas and rejects an inconsistent definition. With no
+ * `request`, `Req` falls back to its default: every part is `undefined` in the handler.
+ */
+export function defineRoute<
+  const Req extends RouteRequest = Record<never, never>,
+  const Res extends RouteResponses = RouteResponses,
+>(def: RouteDefinition<Req, Res>): RouteDefinition<Req, Res> {
   if (!def.operationId) throw new Error(`Route ${def.method} ${def.path} has no operationId`);
-  const names = pathParams(def.path);
-  if (names.length > 0) {
-    const params = def.request?.params;
-    if (!params) throw new Error(`Route ${def.operationId} has path params but no params schema`);
-    const keys = params instanceof z.ZodObject ? Object.keys(params.shape) : names;
-    for (const name of names) {
-      if (!keys.includes(name)) {
-        throw new Error(
-          `Route ${def.operationId}: path param "${name}" is not in the params schema`,
-        );
-      }
-    }
+  const names = pathParams(def.path).sort();
+  const params = def.request?.params;
+  if (names.length > 0 && !params) {
+    throw new Error(`Route ${def.operationId} has path params but no params schema`);
+  }
+  const keys = params ? Object.keys(params.shape).sort() : [];
+  if (params && names.join() !== keys.join()) {
+    throw new Error(
+      `Route ${def.operationId}: params schema keys [${keys.join(', ')}] must equal the path params [${names.join(', ')}]`,
+    );
   }
   return def;
 }
 
-export const jsonResponse = (schema: ZodType, description: string): ResponseSpec => ({
+export const jsonResponse = <S extends ZodType>(
+  schema: S,
+  description: string,
+): ResponseSpec<S, 'application/json'> => ({
   description,
   content: { mediaType: 'application/json', schema },
 });
 
-export const problemResponse = (description: string): ResponseSpec => ({
+export const problemResponse = (
+  description: string,
+): ResponseSpec<typeof problemSchema, 'application/problem+json'> => ({
   description,
   content: { mediaType: 'application/problem+json', schema: problemSchema },
 });
 
-type Part<S> = S extends ZodType ? z.output<S> : undefined;
+type Part<Req, K extends keyof RouteRequest> = Req extends { [P in K]: infer S extends ZodType }
+  ? z.output<S>
+  : undefined;
 
-export type RouteInput<R> = R extends RouteDefinition
-  ? {
-      body: Part<NonNullable<R['request']>['body']>;
-      params: Part<NonNullable<R['request']>['params']>;
-      query: Part<NonNullable<R['request']>['query']>;
-    }
-  : never;
+/** Parsed request parts: declared ones are their schema's output, undeclared ones `undefined`. */
+export type RouteInput<R> =
+  R extends RouteDefinition<infer Req, RouteResponses>
+    ? { body: Part<Req, 'body'>; params: Part<Req, 'params'>; query: Part<Req, 'query'> }
+    : never;
 
-export type RouteHandler<R> = (input: RouteInput<R>, res: Response, req: Request) => unknown;
+type JsonBodies<Res> = {
+  [K in keyof Res]: Res[K] extends {
+    content?: { mediaType: 'application/json'; schema: infer S extends ZodType };
+  }
+    ? z.output<S>
+    : never;
+}[keyof Res];
+
+/** Union of the declared JSON response bodies; `unknown` when the route declares none. */
+export type ResponseBody<R> =
+  R extends RouteDefinition<RouteRequest, infer Res>
+    ? [JsonBodies<Res>] extends [never]
+      ? unknown
+      : JsonBodies<Res>
+    : unknown;
+
+export type RouteHandler<R> = (
+  input: RouteInput<R>,
+  res: Response<ResponseBody<R>>,
+  req: Request,
+) => unknown;
 
 export interface BoundRoute {
   definition: RouteDefinition;

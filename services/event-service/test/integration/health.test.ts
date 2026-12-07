@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createApp } from '../../src/adapters/http/app.js';
 import { HttpProblem } from '../../src/adapters/http/problem.js';
@@ -169,5 +169,27 @@ describe('platform http app', () => {
     expect((await request(app).get('/ping')).body).toEqual({ pong: true });
     const doc = await request(app).get('/openapi.json');
     expect(doc.body.paths['/ping'].get.operationId).toBe(ping.operationId);
+  });
+
+  it('warns about documented routes that are not bound, and only those', () => {
+    const quiet = createLogger({ level: 'silent', nodeEnv: 'test' });
+    const warn = vi.spyOn(quiet, 'warn');
+    const bound = testRoute('get', '/bound');
+    const unbound = testRoute('post', '/unbound');
+    createApp({
+      logger: quiet,
+      routes: [bind(bound, (_inp, res) => res.json({}))],
+      documentedRoutes: [bound, unbound],
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toEqual({ routes: ['POST /unbound'] });
+
+    warn.mockClear();
+    createApp({
+      logger: quiet,
+      routes: [bind(bound, (_inp, res) => res.json({}))],
+      documentedRoutes: [bound],
+    });
+    expect(warn).not.toHaveBeenCalled();
   });
 });
