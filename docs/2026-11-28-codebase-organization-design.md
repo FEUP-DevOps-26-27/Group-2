@@ -142,7 +142,8 @@ Rules:
 
 - `services/promoter-service` and `services/event-service` never import each other. Both may import `packages/contracts`. In practice only the Event service needs it, because the Promoter service has no broker.
 - `packages/contracts` contains the Zod schemas and inferred types of the five published messages, the consumed `BookingCancelled`, and the common header. Nothing else.
-- **Header field name.** The spec (§4.2) spells the timestamp `occuredAt`. That is a typo; the contracts package uses `occurredAt`. This must be agreed with the consumers (Groups 1, 3 and 5) before they code against the spec's spelling.
+- **Header field name.** The spec (§4.2) spells the timestamp `occuredAt`. That is a typo; the contracts package uses `occurredAt`, as agreed with Group 1 on 2026-12-08. Group 5 fixes it in `BookingCancelled` too.
+- **`EventCompleted` carries `placeId`** (`{ eventId, placeId, completedAt }`), added at Group 1's request: they open reviews of the place to the event's attendees, and this message is their only source for it. The field is additive, so `schemaVersion` stays 1.
 - `mocks/` is used only for local development and tests. It is never part of a deployed service.
 
 What `docker-compose.yml` starts:
@@ -361,7 +362,7 @@ Pattern names follow Chris Richardson, *Microservices Patterns*.
 | Q2 | Exact sold-tickets endpoint (path, response shape). | Group 3 | `adapters/clients/tickets` and the Group 3 mock. |
 | Q3 | Exact rating and reviews endpoints (path, response shape, how reviews are requested). | Group 1 | `adapters/clients/reviews`, the Group 1 mock, the response of `getEventRating`. |
 | Q4 | Confirmation of the Group 5 API assumed in §4.4, including error bodies for 409/422. | Group 5 | `adapters/clients/places` and the Group 5 mock. |
-| Q5 | Agreement on `occurredAt` (not `occuredAt`). | Groups 1, 3, 5 | `packages/contracts/src/header.ts`. |
+| Q5 | ~~Agreement on `occurredAt` (not `occuredAt`).~~ Resolved 2026-12-08: `occurredAt`, asked by Group 1; Group 5 fixes `BookingCancelled`. | Groups 1, 3, 5 | `packages/contracts/src/header.ts`. |
 | Q6 | How service callers identify themselves to us (header name and values for Groups 1 and 3), and whether they call us directly or through the Gateway. | Groups 1, 3, 4 | Auth middleware; access rules of `getTaxId` and `getReviewEligibility`. |
 
 **Blocked on the course**

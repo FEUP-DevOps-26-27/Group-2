@@ -381,7 +381,11 @@ export class Event {
       throw new InvalidEventDataError('not-ended', 'The event has not ended yet');
     }
     this._status = next;
-    this.recorded.push(new EventCompleted({ eventId: this.eventId, completedAt: new Date(now) }));
+    // A PUBLISHED event always has a booked place (constructor invariant).
+    const placeId = this._booking!.placeId;
+    this.recorded.push(
+      new EventCompleted({ eventId: this.eventId, placeId, completedAt: new Date(now) }),
+    );
   }
 
   // ================================================================== BookingCancelled

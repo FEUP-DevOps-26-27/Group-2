@@ -140,7 +140,7 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
     const message = {
       messageId: randomUUID(),
       type: 'BookingCancelled',
-      occuredAt: new Date().toISOString(),
+      occurredAt: new Date().toISOString(),
       schemaVersion: 1,
       payload: {
         bookingId: booking.bookingId,

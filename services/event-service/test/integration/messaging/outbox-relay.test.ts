@@ -144,7 +144,7 @@ describeDb('OutboxRelay', () => {
     expect((await row(ids.m2)).publishedAt).toEqual(now);
   });
 
-  it('retries a due row with the same publisher at T + backoff', async () => {
+  it('retries a due row with the same messageId at T + backoff', async () => {
     await insertRow(ids.m2, at(2));
     const publisher = new FakePublisher(new Set([ids.m2]));
     let now = T;
@@ -276,7 +276,7 @@ describeBroker('OutboxRelay with RabbitMQ', () => {
         payload: {
           messageId,
           type: 'EventPublished',
-          occuredAt: T.toISOString(),
+          occurredAt: T.toISOString(),
           schemaVersion: 1,
           payload: {
             eventId: randomUUID(),

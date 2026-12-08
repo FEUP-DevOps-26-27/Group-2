@@ -3,13 +3,13 @@ import { z } from 'zod';
 /**
  * Common header of every broker message (spec §4.2).
  *
- * Field names follow the spec to the letter, because Groups 1, 3 and 5 code against it:
- * the timestamp is `occuredAt` (sic). Renaming it to `occurredAt` needs their agreement (Q5).
+ * The spec spells the timestamp `occuredAt`; that typo is fixed to `occurredAt`, as agreed with
+ * Group 1 (2026-12-08). Group 5 fixes it in BookingCancelled too, so one header serves both ways.
  */
 export const messageHeaderSchema = z.object({
   messageId: z.uuid(),
   type: z.string().min(1),
-  occuredAt: z.iso.datetime(),
+  occurredAt: z.iso.datetime(),
   schemaVersion: z.number().int().positive(),
 });
 
