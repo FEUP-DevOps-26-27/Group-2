@@ -121,6 +121,8 @@ describe('IntegrationEventMapper', () => {
   });
 
   it('throws when a message would break its contract', () => {
-    expect(() => single(new EventCompleted({ eventId: '', placeId: 'p1', completedAt: t2 }))).toThrow();
+    expect(() =>
+      single(new EventCompleted({ eventId: '', placeId: 'p1', completedAt: t2 })),
+    ).toThrow();
   });
 });

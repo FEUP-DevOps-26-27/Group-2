@@ -23,7 +23,9 @@ describe('messageHeaderSchema', () => {
   });
 
   it('rejects an invalid date', () => {
-    expect(messageHeaderSchema.safeParse({ ...valid, occurredAt: 'yesterday' }).success).toBe(false);
+    expect(messageHeaderSchema.safeParse({ ...valid, occurredAt: 'yesterday' }).success).toBe(
+      false,
+    );
   });
 
   it('rejects a non-positive or fractional schemaVersion', () => {
