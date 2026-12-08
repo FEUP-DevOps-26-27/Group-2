@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import { id, isoDate, messageSchema } from './fields.js';
 
-/** Group 1 (Reviews) opens reviews. */
-export const eventCompletedPayloadSchema = z.object({ eventId: id, completedAt: isoDate });
+/** Group 1 (Reviews) opens reviews of the event and of its place (placeId, asked by Group 1). */
+export const eventCompletedPayloadSchema = z.object({
+  eventId: id,
+  placeId: id,
+  completedAt: isoDate,
+});
 export const eventCompletedMessageSchema = messageSchema(
   'EventCompleted',
   eventCompletedPayloadSchema,

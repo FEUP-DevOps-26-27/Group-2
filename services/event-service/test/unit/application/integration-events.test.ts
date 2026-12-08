@@ -54,7 +54,7 @@ describe('IntegrationEventMapper', () => {
     const parsed = eventPublishedMessageSchema.parse(msg.payload);
     expect(parsed).toMatchObject({
       messageId: ID,
-      occuredAt: NOW.toISOString(),
+      occurredAt: NOW.toISOString(),
       schemaVersion: 1,
       payload: { eventId: 'e1', startDateTime: t1.toISOString(), minAge: null },
     });
@@ -100,25 +100,27 @@ describe('IntegrationEventMapper', () => {
     expect(eventCancelledMessageSchema.parse(msg.payload).payload.reason).toBe('VENUE_CANCELLED');
   });
 
-  it('maps EventCompleted using the domain completedAt, not the clock', () => {
-    const msg = single(new EventCompleted({ eventId: 'e1', completedAt: t2 }));
-    expect(eventCompletedMessageSchema.parse(msg.payload).payload.completedAt).toBe(
-      t2.toISOString(),
-    );
+  it('maps EventCompleted with its placeId, using the domain completedAt, not the clock', () => {
+    const msg = single(new EventCompleted({ eventId: 'e1', placeId: 'p1', completedAt: t2 }));
+    expect(eventCompletedMessageSchema.parse(msg.payload).payload).toEqual({
+      eventId: 'e1',
+      placeId: 'p1',
+      completedAt: t2.toISOString(),
+    });
   });
 
   it('gives each message its own id', () => {
     let n = 0;
     const ids = new IntegrationEventMapper(() => `00000000-0000-4000-8000-00000000000${++n}`)
       .toOutboxMessages([
-        new EventCompleted({ eventId: 'e1', completedAt: t2 }),
-        new EventCompleted({ eventId: 'e2', completedAt: t2 }),
+        new EventCompleted({ eventId: 'e1', placeId: 'p1', completedAt: t2 }),
+        new EventCompleted({ eventId: 'e2', placeId: 'p1', completedAt: t2 }),
       ])
       .map((m) => m.messageId);
     expect(new Set(ids).size).toBe(2);
   });
 
   it('throws when a message would break its contract', () => {
-    expect(() => single(new EventCompleted({ eventId: '', completedAt: t2 }))).toThrow();
+    expect(() => single(new EventCompleted({ eventId: '', placeId: 'p1', completedAt: t2 }))).toThrow();
   });
 });

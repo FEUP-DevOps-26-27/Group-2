@@ -380,7 +380,11 @@ describe('complete (Event Ends job)', () => {
     expect(e.status).toBe('COMPLETED');
     const [completed] = e.pullDomainEvents();
     expect(completed).toBeInstanceOf(EventCompleted);
-    expect(completed).toMatchObject({ eventId: 'event-1', completedAt: AFTER_END });
+    expect(completed).toMatchObject({
+      eventId: 'event-1',
+      placeId: 'venue-1',
+      completedAt: AFTER_END,
+    });
   });
 
   it('refuses before the end', () => {

@@ -35,7 +35,7 @@ function validMessage(bookingId: string, messageId = randomUUID(), cancelledBy =
   return {
     messageId,
     type: 'BookingCancelled',
-    occuredAt: new Date().toISOString(),
+    occurredAt: new Date().toISOString(),
     schemaVersion: 1,
     payload: {
       bookingId,
