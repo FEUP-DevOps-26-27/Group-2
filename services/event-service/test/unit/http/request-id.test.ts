@@ -1,18 +1,16 @@
 import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../../src/adapters/http/app.js';
 import { RequestContext } from '../../../src/adapters/http/request-context.js';
+import { appWith, rawRoute } from '../../support/raw-routes.js';
 
-const app = createApp({
-  logger: pino({ level: 'silent' }),
-  registerRoutes: (a) => {
-    a.get('/ctx', async (_req, res) => {
-      await Promise.resolve();
-      res.json({ requestId: RequestContext.current()?.requestId });
-    });
-  },
-});
+const app = appWith(
+  { logger: pino({ level: 'silent' }) },
+  rawRoute('get', '/ctx', async (_req, res) => {
+    await Promise.resolve();
+    res.json({ requestId: RequestContext.current()?.requestId });
+  }),
+);
 
 describe('request id', () => {
   it('reuses the incoming X-Request-Id and exposes it through RequestContext', async () => {

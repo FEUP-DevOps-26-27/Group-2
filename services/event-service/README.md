@@ -98,12 +98,22 @@ The worked example is `test/integration/example-endpoint.test.ts`: copy its shap
      (`event.assertOwnedBy(userId)`), call **one** aggregate method, `tx.events.update(event)` (or `add`), then
      `tx.outbox.add(integrationEvents.toOutboxMessages(event.pullDomainEvents()))`. The event and its messages
      commit together, or neither does.
-2. **Schemas** in `src/adapters/http/<feature>-schemas.ts` (Zod: body, params, query). Query values arrive as
-   strings: use `queryInteger` (from `validate.ts`) for numbers, never `z.coerce.number()` / `z.coerce.boolean()`.
-3. **Router** in `src/adapters/http/<feature>-router.ts`: caller rule (`requireUser`, `requireService(...)`,
-   `requireCaller`, or none for public routes) → `validate({ body, params, query })` → `execute(...)` → response.
-   Read the caller with `identity(res)` and the parsed input with `input(res)`.
-4. **Wire it** in `src/main/api.ts` `registerRoutes`.
+2. **Route definition** in `src/adapters/http/routes/<feature>.routes.ts` with `defineRoute` (schemas, auth,
+   responses: use `jsonResponse` / `problemResponse` for 404/409/422), added to `apiRoutes` in
+   `routes/index.ts`. Query values arrive as strings: use `queryInteger` (from `validate.ts`) for numbers, never
+   `z.coerce.number()` / `z.coerce.boolean()`. `params` and `query` are `z.object(...)`, and the `params` keys
+   must equal the path's `:names`.
+   - Give a schema used by more than one route (a response object, shared params) a `.meta({ id: 'Event' })`:
+     it becomes one `components.schemas` entry. A schema without an id is inlined at every use.
+   - An id'd schema whose input and output differ (a `.default()` or a transform) and that is used both as a
+     request and a response yields two components, `Event` and `EventOutput`.
+   - Two different schemas with the same id make `npm run openapi` throw; so do a duplicate `operationId` and
+     two paths that differ only in param names (`/events/:id` and `/events/:eventId`).
+3. **Wire it** with `bind(definition, (input, res) => ...)` in `src/main/api.ts` `routes`. The caller rule and
+   validation come from the definition; read the caller with `identity(res)`. `input.body`/`params`/`query` are
+   typed from the schemas, and `res.json(...)` accepts only a declared JSON response body. A definition listed
+   in `apiRoutes` but not bound is logged as a warning at startup (it would be published yet answer 404).
+4. **Regenerate the contract**: run `npm run openapi` and commit `openapi/event-service.yaml`.
 5. **Tests**: a unit test of the use case with in-memory fakes of the ports, and one supertest integration test.
 
 Errors need no handling in the route: throw domain errors (400/403/404/409 by their `kind`, problem `type`

@@ -4,4 +4,5 @@ node_modules
 package-lock.json
 docs/
 services/*/src/generated/
+openapi/
 .superpowers/

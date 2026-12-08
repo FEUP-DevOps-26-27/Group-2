@@ -1,11 +1,28 @@
-import type { Express } from 'express';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { createApp } from '../../src/adapters/http/app.js';
 import { HttpProblem } from '../../src/adapters/http/problem.js';
+import { bind, defineRoute, jsonResponse } from '../../src/adapters/http/route.js';
 import { createLogger } from '../../src/shared/logger.js';
 
 const logger = createLogger({ level: 'silent', nodeEnv: 'test' });
+
+const testRoute = (method: 'get' | 'post', path: string, extra: object = {}) =>
+  defineRoute({
+    operationId: `${method}${path.replace(/\W+/g, '_')}`,
+    method,
+    path,
+    summary: path,
+    tags: ['test'],
+    auth: 'public',
+    responses: { 200: jsonResponse(z.unknown(), 'ok') },
+    ...extra,
+  });
+
+const mount = (...defs: ReturnType<typeof testRoute>[]) => ({
+  documentedRoutes: defs,
+});
 
 describe('platform http app', () => {
   it('GET /health/live returns 200', async () => {
@@ -63,13 +80,11 @@ describe('platform http app', () => {
   });
 
   it('returns 400 for invalid JSON', async () => {
+    const echo = testRoute('post', '/echo', { request: { body: z.looseObject({}) } });
     const app = createApp({
       logger,
-      registerRoutes: (a) => {
-        a.post('/echo', (req, res) => {
-          res.json(req.body);
-        });
-      },
+      routes: [bind(echo, (inp, res) => res.json(inp.body))],
+      ...mount(echo),
     });
     const res = await request(app)
       .post('/echo')
@@ -80,45 +95,101 @@ describe('platform http app', () => {
   });
 
   it('maps HttpProblem to its status, with and without type/detail', async () => {
+    const full = testRoute('get', '/full');
+    const bare = testRoute('get', '/bare');
     const app = createApp({
       logger,
-      registerRoutes: (a) => {
-        a.get('/full', () => {
+      routes: [
+        bind(full, () => {
           throw new HttpProblem({ status: 409, title: 'Conflict', detail: 'taken', type: 'urn:x' });
-        });
-        a.get('/bare', () => {
+        }),
+        bind(bare, () => {
           throw new HttpProblem({ status: 422, title: 'Unprocessable' });
-        });
-      },
+        }),
+      ],
+      ...mount(full, bare),
     });
-    const full = await request(app).get('/full');
-    expect(full.status).toBe(409);
-    expect(full.body).toMatchObject({ type: 'urn:x', detail: 'taken' });
-    const bare = await request(app).get('/bare');
-    expect(bare.status).toBe(422);
-    expect(bare.body.type).toBe('about:blank');
+    const fullRes = await request(app).get('/full');
+    expect(fullRes.status).toBe(409);
+    expect(fullRes.body).toMatchObject({ type: 'urn:x', detail: 'taken' });
+    const bareRes = await request(app).get('/bare');
+    expect(bareRes.status).toBe(422);
+    expect(bareRes.body.type).toBe('about:blank');
   });
 
   it('returns 500 hiding detail by default and exposing it when asked', async () => {
-    const routes = (a: Express): void => {
-      a.get('/boom', () => {
+    const boom = testRoute('get', '/boom');
+    const boomStr = testRoute('get', '/boom-str');
+    const routes = [
+      bind(boom, () => {
         throw new Error('secret');
-      });
-      a.get('/boom-str', () => {
+      }),
+      bind(boomStr, () => {
         throw 'plain';
-      });
-    };
-    const hidden = await request(createApp({ logger, registerRoutes: routes })).get('/boom');
+      }),
+    ];
+    const documentedRoutes = [boom, boomStr];
+    const hidden = await request(createApp({ logger, routes, documentedRoutes })).get('/boom');
     expect(hidden.status).toBe(500);
     expect(hidden.body.detail).toBeUndefined();
     const exposed = await request(
-      createApp({ logger, registerRoutes: routes, exposeErrors: true }),
+      createApp({ logger, routes, documentedRoutes, exposeErrors: true }),
     ).get('/boom');
     expect(exposed.body.detail).toBe('secret');
     const nonError = await request(
-      createApp({ logger, registerRoutes: routes, exposeErrors: true }),
+      createApp({ logger, routes, documentedRoutes, exposeErrors: true }),
     ).get('/boom-str');
     expect(nonError.status).toBe(500);
     expect(nonError.body.detail).toBeUndefined();
+  });
+
+  it('GET /openapi.json describes the platform routes', async () => {
+    const res = await request(createApp({ logger })).get('/openapi.json');
+    expect(res.status).toBe(200);
+    expect(res.body.openapi).toBe('3.1.0');
+    expect(Object.keys(res.body.paths)).toEqual(
+      expect.arrayContaining(['/health/live', '/health/ready', '/metrics', '/openapi.json']),
+    );
+  });
+
+  it('refuses to mount a route that is not in the documented routes', () => {
+    const undocumented = testRoute('get', '/x');
+    expect(() => createApp({ logger, routes: [bind(undocumented, () => {})] })).toThrow(
+      /not in the documented routes/,
+    );
+  });
+
+  it('mounts a documented route and lists it in /openapi.json', async () => {
+    const ping = testRoute('get', '/ping');
+    const app = createApp({
+      logger,
+      routes: [bind(ping, (_inp, res) => res.json({ pong: true }))],
+      documentedRoutes: [ping],
+    });
+    expect((await request(app).get('/ping')).body).toEqual({ pong: true });
+    const doc = await request(app).get('/openapi.json');
+    expect(doc.body.paths['/ping'].get.operationId).toBe(ping.operationId);
+  });
+
+  it('warns about documented routes that are not bound, and only those', () => {
+    const quiet = createLogger({ level: 'silent', nodeEnv: 'test' });
+    const warn = vi.spyOn(quiet, 'warn');
+    const bound = testRoute('get', '/bound');
+    const unbound = testRoute('post', '/unbound');
+    createApp({
+      logger: quiet,
+      routes: [bind(bound, (_inp, res) => res.json({}))],
+      documentedRoutes: [bound, unbound],
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toEqual({ routes: ['POST /unbound'] });
+
+    warn.mockClear();
+    createApp({
+      logger: quiet,
+      routes: [bind(bound, (_inp, res) => res.json({}))],
+      documentedRoutes: [bound],
+    });
+    expect(warn).not.toHaveBeenCalled();
   });
 });
