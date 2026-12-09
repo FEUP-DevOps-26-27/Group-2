@@ -108,6 +108,22 @@ describe.each(cases)('$name message', ({ name, schema, payload, required }) => {
   });
 });
 
+describe('BookingCancelled without a reason', () => {
+  it('parses when reason is left out', () => {
+    const msg = {
+      ...header('BookingCancelled'),
+      payload: {
+        bookingId: 'b1',
+        eventId: 'e1',
+        promoterId: 'u1',
+        venueId: 'v1',
+        cancelledBy: 'venue-manager',
+      },
+    };
+    expect(bookingCancelledMessageSchema.parse(msg)).toEqual(msg);
+  });
+});
+
 describe('messaging constants', () => {
   it('routing key equals the message type, exchanges and service names match the spec', () => {
     expect(MESSAGE_TYPES.EventCancelled).toBe('EventCancelled');
