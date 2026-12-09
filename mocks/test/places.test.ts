@@ -207,9 +207,9 @@ describe('places mock: cancel booking (dev-only)', () => {
       eventId: body.eventId,
       venueId: body.venueId,
       promoterId: PROMOTER,
-      cancelledBy: 'places',
-      reason: 'VENUE_MANAGER_CANCELLED',
+      cancelledBy: 'venue-manager',
     });
+    expect(parsed.payload).not.toHaveProperty('reason');
     expect(res.body).toEqual(messages[0]);
     const list = await request(app).get(`/places/bookings?eventId=${body.eventId}`);
     expect(list.body).toEqual([]);
