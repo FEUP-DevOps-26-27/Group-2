@@ -17,7 +17,7 @@ describe('fault injection', () => {
     const down = await request(app).get('/places/venues');
     expect(down.status).toBe(503);
     expect(down.headers['content-type']).toContain('application/problem+json');
-    expect((await request(app).get(`/tickets/events/${EVENT}/tickets-sold`)).status).toBe(200);
+    expect((await request(app).get(`/tickets/ticketing/events/${EVENT}/sales`)).status).toBe(200);
 
     await request(app).put('/__mock/faults/places').send({ mode: 'ok' });
     expect((await request(app).get('/places/venues')).status).toBe(200);
@@ -27,7 +27,7 @@ describe('fault injection', () => {
     const app = createMockApp();
     await request(app).put('/__mock/faults/reviews').send({ mode: 'slow', delayMs: 50 });
     const start = Date.now();
-    const res = await request(app).get(`/reviews/events/${EVENT}/rating`);
+    const res = await request(app).get(`/reviews/api/v1/ratings/events/${EVENT}`);
     expect(res.status).toBe(200);
     expect(Date.now() - start).toBeGreaterThanOrEqual(45);
   });

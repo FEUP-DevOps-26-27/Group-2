@@ -26,8 +26,12 @@ REVIEWS_API_URL=http://localhost:4000/reviews
 | Group              | Endpoints                                                                                                                                 |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Places `/places`   | `GET /venues?city=&minCapacity=` (dates ignored), `GET /venues/{id}`, `POST /bookings`, `DELETE /bookings/{id}`, `GET /bookings?eventId=` |
-| Tickets `/tickets` | `GET /events/{eventId}/tickets-sold` (0 by default), `PUT /__mock/tickets-sold/{eventId}` with `{ "ticketsSold": 10 }`                    |
-| Reviews `/reviews` | `GET /events/{eventId}/rating?includeReviews=true` (always 4.2 from 2 reviews)                                                            |
+| Tickets `/tickets` | `GET /ticketing/events/{eventId}/sales` (`taken` is 0 by default), `PUT /__mock/tickets-taken/{eventId}` with `{ "taken": 10 }`           |
+| Reviews `/reviews` | `GET /api/v1/ratings/events/{eventId}` (always 4.2 from 2 reviews), `GET /api/v1/reviews?eventId=&target=EVENT` (the 2 reviews)           |
+
+The shapes are those of the other groups' published APIs: Places venues are full `Venue` objects (the unrated one has no
+`rating`), bookings carry `id` and `amount` (days x `pricePerDay`), and `POST /bookings` requires `promoterId`. The
+Tickets shape is provisional (Group 3 has no OpenAPI yet).
 
 Seeded venues:
 
@@ -37,12 +41,13 @@ Seeded venues:
 | `22222222-2222-4222-8222-222222222222` | Lisbon | 2000     |
 | `33333333-3333-4333-8333-333333333333` | Porto  | 50       |
 
-Booking refusals are `application/problem+json` with type `https://places.mock/problems/<code>`: 409
-`event-already-booked`, 409 `days-taken`, 422 `unknown-venue`, 422 `unknown-booking`.
+Refusals are `application/problem+json` with type `/problems/<code>`: 409 `event-already-booked`, 409 `days-taken`,
+422 `unknown-venue`, 422 `unknown-booking`, 400 `invalid-body` (for example no `promoterId`). `DELETE /bookings/{id}`
+answers 204, 404 for an unknown booking and 409 `booking-ended` when the booking's `lastDay` is before today.
 
 ## Cancel a booking (end-to-end demo)
 
-Dev-only: `POST /places/__mock/bookings/{bookingId}/cancel` with an optional `{ "promoterId": "...", "reason": "..." }`
+Dev-only: `POST /places/__mock/bookings/{bookingId}/cancel` with an optional `{ "promoterId": "...", "reason": "..." }` (the booking's own `promoterId` by default)
 removes the booking and publishes a real `BookingCancelled` message on the `places` exchange (routing key
 `BookingCancelled`), so the event service's consumer cancels the event. It needs `BROKER_URL` (for example
 `amqp://guest:guest@rabbitmq:5672`); without it the endpoint answers 503 `broker-not-configured` and keeps the booking.
@@ -53,8 +58,8 @@ booking and watch it happen:
 
 ```bash
 # 1. Book a venue for an event through the event service (see its README), or directly in the mock:
-curl -X POST localhost:4000/places/bookings -H 'content-type: application/json'   -d '{"venueId":"11111111-1111-4111-8111-111111111111","eventId":"<eventId>","firstDay":"2027-01-10","lastDay":"2027-01-10"}'
-# -> {"bookingId":"<bookingId>", ...}
+curl -X POST localhost:4000/places/bookings -H 'content-type: application/json'   -d '{"eventId":"<eventId>","promoterId":"<promoterId>","venueId":"11111111-1111-4111-8111-111111111111","firstDay":"2027-01-10","lastDay":"2027-01-10"}'
+# -> {"id":"<bookingId>", ...}
 
 # 2. Group 5 cancels that booking:
 curl -X POST localhost:4000/places/__mock/bookings/<bookingId>/cancel   -H 'content-type: application/json' -d '{"reason":"venue closed"}'
