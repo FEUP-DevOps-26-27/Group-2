@@ -117,6 +117,8 @@ export interface VenueOffer {
 
 export interface BookingOrder {
   eventId: string;
+  /** User id of the promoter who owns the event. */
+  promoterId: string;
   venueId: string;
   days: BookingDays;
   /** Set for a Rebooking: the booking this one replaces. */
@@ -138,14 +140,15 @@ export interface PlacesClient {
   searchVenues(search: VenueSearch): Promise<VenueOffer[]>;
   /** Returns the new booking id. */
   book(order: BookingOrder): Promise<string>;
-  /** An unknown booking (404) counts as success. */
+  /** An unknown or ended booking counts as success: there is nothing left to release. */
   cancelBooking(bookingId: string): Promise<void>;
   findCurrentBooking(eventId: string): Promise<CurrentBooking | null>;
 }
 
 /** Throws `DependencyUnavailableError` when Tickets cannot be reached. */
 export interface TicketsClient {
-  ticketsSold(eventId: string): Promise<number>;
+  /** Tickets sold and not returned, plus held by active reservations: the floor for maxTickets. */
+  ticketsTaken(eventId: string): Promise<number>;
 }
 
 export interface ReviewSummary {

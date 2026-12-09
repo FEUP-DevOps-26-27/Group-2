@@ -10,18 +10,18 @@ import type {
 import { Venue } from '../../domain/place.js';
 import type { HttpResponse, HttpTransport } from './http-client.js';
 
-// Wire shapes of Places (Group 5): best guesses, all in this file.
+// Wire shapes of Places (Group 5), as in their OpenAPI: all in this file.
 const id = z.string().min(1);
 const venueSchema = z.looseObject({
-  venueId: id,
+  id,
   name: z.string(),
-  city: z.string(),
+  address: z.looseObject({ city: z.string() }),
   capacity: z.number().int().nonnegative(),
-  rating: z.number().nullish(),
+  rating: z.number().optional(),
 });
 const venueListSchema = z.array(venueSchema);
-const bookingCreatedSchema = z.looseObject({ bookingId: id });
-const bookingListSchema = z.array(z.looseObject({ bookingId: id, venueId: id }));
+const bookingCreatedSchema = z.looseObject({ id });
+const bookingListSchema = z.array(z.looseObject({ id, venueId: id }));
 const problemSchema = z.looseObject({
   type: z.string().optional(),
   title: z.string().optional(),
@@ -36,6 +36,7 @@ export class HttpPlacesClient implements PlacesClient {
   private static readonly DEPENDENCY = 'places';
   private static readonly DEFAULT_CODE = 'booking-refused';
   private static readonly DAY_MS = 86_400_000;
+  private static readonly BOOKING_ENDED = 'booking-ended';
 
   constructor(private readonly transport: HttpTransport) {}
 
@@ -76,8 +77,9 @@ export class HttpPlacesClient implements PlacesClient {
       method: 'POST',
       path: '/bookings',
       body: {
-        venueId: order.venueId,
         eventId: order.eventId,
+        promoterId: order.promoterId,
+        venueId: order.venueId,
         firstDay: order.days.firstDay,
         lastDay: order.days.lastDay,
         ...(order.replacesBookingId !== undefined
@@ -87,7 +89,7 @@ export class HttpPlacesClient implements PlacesClient {
     });
     if (res.status === 409 || res.status === 422) throw HttpPlacesClient.refusal(res);
     this.expectStatus(res, [201]);
-    return this.parse(bookingCreatedSchema, res).bookingId;
+    return this.parse(bookingCreatedSchema, res).id;
   }
 
   async cancelBooking(bookingId: string): Promise<void> {
@@ -95,6 +97,12 @@ export class HttpPlacesClient implements PlacesClient {
       method: 'DELETE',
       path: `/bookings/${encodeURIComponent(bookingId)}`,
     });
+    if (
+      res.status === 409 &&
+      HttpPlacesClient.problemCode(res) === HttpPlacesClient.BOOKING_ENDED
+    ) {
+      return;
+    }
     this.expectStatus(res, [200, 204, 404]);
   }
 
@@ -106,11 +114,16 @@ export class HttpPlacesClient implements PlacesClient {
     });
     this.expectStatus(res, [200]);
     const first = this.parse(bookingListSchema, res)[0];
-    return first ? { bookingId: first.bookingId, venueId: first.venueId } : null;
+    return first ? { bookingId: first.id, venueId: first.venueId } : null;
   }
 
   private static toVenue(v: WireVenue): Venue {
-    return Venue.of({ placeId: v.venueId, name: v.name, city: v.city, capacity: v.capacity });
+    return Venue.of({
+      placeId: v.id,
+      name: v.name,
+      city: v.address.city,
+      capacity: v.capacity,
+    });
   }
 
   /** Whole days from firstDay to lastDay, both included (`YYYY-MM-DD` read as UTC dates). */
@@ -119,15 +132,22 @@ export class HttpPlacesClient implements PlacesClient {
     return Math.round(diff / HttpPlacesClient.DAY_MS) + 1;
   }
 
+  private static problem(res: HttpResponse): z.infer<typeof problemSchema> {
+    const parsed = problemSchema.safeParse(res.body);
+    return parsed.success ? parsed.data : {};
+  }
+
+  /** RFC 9457: a missing type, or "about:blank", means no problem-specific code. */
+  private static problemCode(res: HttpResponse): string | undefined {
+    const { type } = HttpPlacesClient.problem(res);
+    if (!type || type === 'about:blank') return undefined;
+    return type.split(/[/:]/).filter(Boolean).pop();
+  }
+
   private static refusal(res: HttpResponse): PlacesRefusedError {
     const kind = res.status === 409 ? 'conflict' : 'unprocessable';
-    const parsed = problemSchema.safeParse(res.body);
-    const problem = parsed.success ? parsed.data : {};
-    // RFC 9457: a missing type, or "about:blank", means no problem-specific code.
-    const code =
-      problem.type && problem.type !== 'about:blank'
-        ? (problem.type.split(/[/:]/).filter(Boolean).pop() ?? HttpPlacesClient.DEFAULT_CODE)
-        : HttpPlacesClient.DEFAULT_CODE;
+    const problem = HttpPlacesClient.problem(res);
+    const code = HttpPlacesClient.problemCode(res) ?? HttpPlacesClient.DEFAULT_CODE;
     const detail = problem.detail ?? problem.title ?? `Places refused the request (${res.status})`;
     return new PlacesRefusedError(kind, code, detail);
   }
