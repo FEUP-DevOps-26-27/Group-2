@@ -108,6 +108,7 @@ describe('clients against the mocks app', () => {
     });
     const tickets = new HttpTicketsClient(transport('tickets', '/tickets', 2_000));
     expect(await tickets.ticketsTaken('ev-t')).toBe(7);
+    expect(await tickets.ticketsTaken('ev-without-sales')).toBe(0);
 
     const reviews = new HttpReviewsClient(transport('reviews', '/reviews', 2_000));
     const rating = await reviews.getEventRating('ev-t', true);

@@ -17,7 +17,7 @@ describe('fault injection', () => {
     const down = await request(app).get('/places/venues');
     expect(down.status).toBe(503);
     expect(down.headers['content-type']).toContain('application/problem+json');
-    expect((await request(app).get(`/tickets/ticketing/events/${EVENT}/sales`)).status).toBe(200);
+    expect((await request(app).get(`/tickets/ticketing/events/${EVENT}/sales`)).status).toBe(404);
 
     await request(app).put('/__mock/faults/places').send({ mode: 'ok' });
     expect((await request(app).get('/places/venues')).status).toBe(200);
