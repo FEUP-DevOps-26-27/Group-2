@@ -3,6 +3,7 @@ import type { ApplicationLogger, PlacesClient } from './ports.js';
 
 export interface BookingRequest {
   eventId: string;
+  promoterId: string;
   venueId: string;
   days: BookingDays;
   /** The booking the event holds now; null for the first booking (bookPlace). */
@@ -33,7 +34,7 @@ export interface BookingRequest {
  * const venue = await places.getVenue(venueId);
  * // capacity and tickets checks first, then:
  * const saved = await flow.bookAndSave(
- *   { eventId, venueId, days: BookingDays.between(start, end), currentReservationId: loaded.reservationId },
+ *   { eventId, promoterId, venueId, days: BookingDays.between(start, end), currentReservationId: loaded.reservationId },
  *   (reservationId) =>
  *     unitOfWork.run(async (tx) => {
  *       const fresh = await tx.events.findById(eventId);
@@ -58,9 +59,10 @@ export class BookingFlow {
     request: BookingRequest,
     save: (reservationId: string) => Promise<T>,
   ): Promise<T> {
-    const { eventId, venueId, days, currentReservationId } = request;
+    const { eventId, promoterId, venueId, days, currentReservationId } = request;
     const bookingId = await this.places.book({
       eventId,
+      promoterId,
       venueId,
       days,
       replacesBookingId: currentReservationId ?? undefined,
