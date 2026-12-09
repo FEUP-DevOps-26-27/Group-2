@@ -4,11 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { createMockApp } from '../src/app.js';
 
 describe('tickets mock', () => {
-  it('defaults taken to 0', async () => {
+  it('answers 404 for an event with no sales record, like Group 3', async () => {
     const eventId = randomUUID();
     const res = await request(createMockApp()).get(`/tickets/ticketing/events/${eventId}/sales`);
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ eventId, maxTickets: null, taken: 0, ticketTypes: [] });
+    expect(res.status).toBe(404);
   });
 
   it('returns the value set through the PUT', async () => {
@@ -19,7 +18,7 @@ describe('tickets mock', () => {
       .send({ taken: 42 });
     expect(put.status).toBe(200);
     const res = await request(app).get(`/tickets/ticketing/events/${eventId}/sales`);
-    expect(res.body).toMatchObject({ eventId, taken: 42 });
+    expect(res.body).toEqual({ eventId, maxTickets: null, taken: 42, ticketTypes: [] });
   });
 
   it('rejects an invalid taken', async () => {
