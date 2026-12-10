@@ -31,6 +31,7 @@ export class BookPlace {
     const loaded = await this.events.findById(eventId);
     if (loaded === null) throw new EventNotFoundError(eventId);
     loaded.assertOwnedBy(userId);
+    loaded.assertCanBookPlace();
 
     const venue = await this.places.getVenue(placeId);
     loaded.checkBooking(venue);

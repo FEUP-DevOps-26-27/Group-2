@@ -28,7 +28,7 @@ export const requestPlacesRoute = defineRoute({
   path: '/events/:eventId/places',
   summary: 'Places the owner can book for a DRAFT event',
   description:
-    'Asks Places (Group 5) for venues free on theize event days (Europe/Lisbon) with capacity >= maxTickets, optionally in one city. Owner only, DRAFT only.',
+    'Asks Places (Group 5) for venues free on the event days (Europe/Lisbon) with capacity >= maxTickets, optionally in one city. Owner only, DRAFT only.',
   tags: ['Events'],
   auth: 'user',
   callsOtherServices: true,

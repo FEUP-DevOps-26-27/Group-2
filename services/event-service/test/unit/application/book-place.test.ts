@@ -89,6 +89,16 @@ describe('BookPlace', () => {
     expect(places.bookCalls).toHaveLength(0);
   });
 
+  it('409 (not 503) for a non-DRAFT even when Places is down: Places is never called', async () => {
+    const published = anEvent();
+    setup(published);
+    places.failure = new DependencyUnavailableError('places');
+    await expect(command.execute(published.eventId, 'promoter-1', 'v1')).rejects.toThrow(
+      InvalidEventStateError,
+    );
+    expect(places.getVenueCalls).toHaveLength(0);
+  });
+
   it('409 when capacity < maxTickets, and no booking is requested', async () => {
     places.venues.set('small', venue('small', 99));
     await expect(command.execute(draft.eventId, 'promoter-1', 'small')).rejects.toThrow(
