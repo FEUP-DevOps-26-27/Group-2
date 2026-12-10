@@ -259,6 +259,23 @@ export class Event {
     }
   }
 
+  // ================================================================== requestPlaces
+
+  /** requestPlaces precondition (spec §2.3): places are only searched for a DRAFT. */
+  assertCanRequestPlaces(): void {
+    EventLifecycle.assertAllows('requestPlaces', this._status);
+  }
+
+  /** What a venue must hold to be offered: at least maxTickets. */
+  get minVenueCapacity(): number {
+    return this._details.ticketLimit.value;
+  }
+
+  /** The venue is eligible for this event (capacity ≥ maxTickets). */
+  canBeHeldAt(venue: Venue): boolean {
+    return venue.canHold(this._details.ticketLimit);
+  }
+
   // ================================================================== bookPlace
 
   /** bookPlace preconditions (spec §2.3), checked before POST /bookings. */

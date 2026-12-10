@@ -115,6 +115,21 @@ describe('ownership and visibility', () => {
   });
 });
 
+describe('requestPlaces', () => {
+  it('is only allowed for a DRAFT', () => {
+    expect(() => draft().assertCanRequestPlaces()).not.toThrow();
+    expect(() => published().assertCanRequestPlaces()).toThrow(InvalidEventStateError);
+  });
+
+  it('offers venues that hold at least maxTickets', () => {
+    const e = draft();
+    const venue = (capacity: number) => Venue.of({ placeId: 'v', name: 'n', city: 'c', capacity });
+    expect(e.minVenueCapacity).toBe(100);
+    expect(e.canBeHeldAt(venue(100))).toBe(true);
+    expect(e.canBeHeldAt(venue(99))).toBe(false);
+  });
+});
+
 describe('bookPlace', () => {
   it('stores the booking and the place copy', () => {
     const e = booked();

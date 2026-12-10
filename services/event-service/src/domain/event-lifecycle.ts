@@ -8,7 +8,14 @@ export type EventStatus = (typeof EVENT_STATUSES)[number];
 
 /** Operations of spec §2.3 whose availability depends on the event's status. */
 export type EventOperation =
-  'update' | 'delete' | 'bookPlace' | 'publish' | 'postpone' | 'cancel' | 'complete';
+  | 'update'
+  | 'delete'
+  | 'requestPlaces'
+  | 'bookPlace'
+  | 'publish'
+  | 'postpone'
+  | 'cancel'
+  | 'complete';
 
 /**
  * Event life cycle (spec §1.2, Figure 1) as a transition table:
@@ -28,6 +35,7 @@ export class EventLifecycle {
   private static readonly ALLOWED: Readonly<Record<EventOperation, readonly EventStatus[]>> = {
     update: ['DRAFT', 'PUBLISHED'],
     delete: ['DRAFT'],
+    requestPlaces: ['DRAFT'],
     bookPlace: ['DRAFT'],
     publish: ['DRAFT'],
     postpone: ['PUBLISHED'],
