@@ -37,6 +37,35 @@ The Prisma client is generated into `src/generated/` (git-ignored) by `build`, `
 
 Docker (repo root as context): `docker build -f services/event-service/Dockerfile .`
 
+## Smoke walkthrough (requestPlaces and bookPlace)
+
+`scripts/smoke-booking.sh` drives the two endpoints by hand against a locally running API, the mocks and
+Postgres: list places, book, rebook, 403, Places `fail` (503, then the circuit breaker opening), recovery, and
+Places `slow` (503 after the 3 s client timeout). `createEvent` does not exist yet, so the script first inserts a
+DRAFT with `scripts/seed-draft.ts` (random future days, owner `smoke-promoter`). Needs `curl`; uses `jq` if present.
+
+From the repo root, in separate terminals (the broker is not needed by the API, only its env var):
+
+```
+# 1. Postgres. Compose does not publish event-db's port, so run one on the host (5440 here):
+docker run -d --name event-db-local -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=event -p 5440:5432 postgres:17-alpine
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5440/event
+npm run db:deploy -w @group2/event-service
+
+# 2. The mocks on the host (port 4000)
+npm run dev -w @group2/mocks
+
+# 3. The API (port 3002); BROKER_URL and PROMOTER_SERVICE_URL only have to be valid URLs
+BROKER_URL=amqp://guest:guest@localhost:5672 PROMOTER_SERVICE_URL=http://localhost:3001 \
+PLACES_API_URL=http://localhost:4000/places TICKETS_API_URL=http://localhost:4000/tickets \
+REVIEWS_API_URL=http://localhost:4000/reviews npm run dev -w @group2/event-service
+
+# 4. The walkthrough (DATABASE_URL as above; API and MOCKS override the base URLs)
+bash services/event-service/scripts/smoke-booking.sh
+```
+
+The script resets the Places fault to `ok` when it ends. Stop the container with `docker rm -f event-db-local`.
+
 ## Environment
 
 | Var                                                                    | Default     | Notes                              |

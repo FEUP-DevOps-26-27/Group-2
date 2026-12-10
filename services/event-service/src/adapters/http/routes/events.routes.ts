@@ -1,0 +1,97 @@
+import { z } from 'zod';
+import type { BookPlace } from '../../../application/commands/book-place.js';
+import type { RequestPlaces } from '../../../application/queries/request-places.js';
+import { identity } from '../auth.js';
+import { bind, defineRoute, jsonResponse, problemResponse, type BoundRoute } from '../route.js';
+
+const eventParams = z.object({ eventId: z.uuid() });
+
+const placeOptionSchema = z.object({
+  placeId: z.string(),
+  name: z.string(),
+  city: z.string(),
+  capacity: z.int(),
+  rating: z.number().nullable().describe('Average rating as Places reports it; null if none.'),
+});
+
+const bookedPlaceSchema = z.object({
+  eventId: z.string(),
+  placeId: z.string(),
+  reservationId: z.string(),
+  placeName: z.string(),
+  city: z.string(),
+});
+
+export const requestPlacesRoute = defineRoute({
+  operationId: 'requestPlaces',
+  method: 'get',
+  path: '/events/:eventId/places',
+  summary: 'Places the owner can book for a DRAFT event',
+  description:
+    'Asks Places (Group 5) for venues free on the event days (Europe/Lisbon) with capacity >= maxTickets, optionally in one city. Owner only, DRAFT only.',
+  tags: ['Events'],
+  auth: 'user',
+  callsOtherServices: true,
+  request: {
+    params: eventParams,
+    query: z.object({ city: z.string().trim().min(1).optional() }),
+  },
+  responses: {
+    200: jsonResponse(z.array(placeOptionSchema), 'The eligible places (possibly empty).'),
+    400: problemResponse('Invalid event id or query.'),
+    401: problemResponse('Missing X-User-Id.'),
+    403: problemResponse('The caller does not own the event.'),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse('The event is not a DRAFT.'),
+    503: problemResponse('Places is unavailable.'),
+  },
+});
+
+export const bookPlaceRoute = defineRoute({
+  operationId: 'bookPlace',
+  method: 'put',
+  path: '/events/:eventId/place',
+  summary: 'Book a place for a DRAFT event',
+  description:
+    'Books the place with Places (Group 5) for the event days. Replaces a previous booking (Rebooking). Owner only, DRAFT only. 409 if the place holds fewer people than maxTickets or Places refuses with a conflict.',
+  tags: ['Events'],
+  auth: 'user',
+  callsOtherServices: true,
+  request: {
+    params: eventParams,
+    body: z.object({ placeId: z.uuid() }),
+  },
+  responses: {
+    200: jsonResponse(bookedPlaceSchema, 'The event now holds this place and booking.'),
+    400: problemResponse('Invalid event id or body.'),
+    401: problemResponse('Missing X-User-Id.'),
+    403: problemResponse('The caller does not own the event.'),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse(
+      'The event is not a DRAFT, capacity is below maxTickets, the days are taken, or the event was changed concurrently.',
+    ),
+    422: problemResponse('Places does not know the place or refuses the booking.'),
+    503: problemResponse('Places is unavailable.'),
+  },
+});
+
+export const eventsRouteDefinitions = [requestPlacesRoute, bookPlaceRoute];
+
+export interface EventsUseCases {
+  requestPlaces: RequestPlaces;
+  bookPlace: BookPlace;
+}
+
+/** Binds the event routes to their use cases (called by the composition root). */
+export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
+  return [
+    bind(requestPlacesRoute, async ({ params, query }, res) => {
+      const { userId } = identity(res);
+      res.json(await useCases.requestPlaces.execute(params.eventId, userId!, query.city));
+    }),
+    bind(bookPlaceRoute, async ({ params, body }, res) => {
+      const { userId } = identity(res);
+      res.json(await useCases.bookPlace.execute(params.eventId, userId!, body.placeId));
+    }),
+  ];
+}

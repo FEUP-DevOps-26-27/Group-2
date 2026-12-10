@@ -21,6 +21,11 @@ export class Venue {
     return new Venue(props.placeId, props.name, props.city, props.capacity);
   }
 
+  /** capacity ≥ maxTickets. */
+  canHold(limit: TicketLimit): boolean {
+    return limit.value <= this.capacity;
+  }
+
   /** The venue can hold the event's ticket limit (capacity ≥ maxTickets), otherwise 409. */
   assertCanHold(limit: TicketLimit): void {
     limit.assertFitsIn(this.capacity);
