@@ -1,0 +1,848 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{amssymb}
+\usepackage{etoolbox}
+\usepackage[font=small,labelfont=bf,skip=5pt]{caption}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------------------
+% Layout
+\setlist{noitemsep, topsep=3pt, leftmargin=1.6em}
+\renewcommand{\arraystretch}{1.2}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% Floats stay close to the text that refers to them.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{5}
+\setlength{\textfloatsep}{14pt plus 2pt minus 2pt}
+\setlength{\floatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{12pt plus 2pt minus 2pt}
+
+% No widows or orphans, no stretched pages, and room to break lines that hold code.
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+\emergencystretch=2.5em
+
+\makeatletter
+% Tighter table of contents, so that it fits on the title page.
+\patchcmd{\l@section}{1.0em}{0.5em}{}{}
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}%
+  {1.8ex \@plus .6ex \@minus .2ex}{-0.8em}{\normalfont\normalsize\bfseries}}
+\makeatother
+
+% ---------------------------------------------------------------------------
+% \code{...}: typewriter text that can break across lines.
+% Preferred breaks: after a slash. Then: before an opening brace; after _ : = ? & and (, before a dot.
+% Last resort, in long strings only: after a hyphen or inside a camelCase name.
+% Short names without a slash or a space never break.
+% Write braces as { } or \{ \}; \& \_ \% \# also work.
+\newcommand{\codebrk}{\penalty100\relax}
+\newcommand{\codemidbrk}{\penalty300\relax}
+\newcommand{\codeweakbrk}{\penalty600\relax}
+\newcommand{\codelastbrk}{\penalty2000\relax}
+\newcommand{\codenolig}{\kern0pt\relax}
+\ExplSyntaxOn
+\tl_new:N \l__report_code_tl
+\bool_new:N \l__report_code_box_bool
+\NewDocumentCommand \code { m }
+  {
+    \tl_set:Ne \l__report_code_tl { \tl_to_str:n {#1} }
+    \regex_replace_all:nnN { \\ ([\{\}\&\_\%\#\$]) } { \1 } \l__report_code_tl
+    % a short name with no slash and no space stays in one piece
+    \bool_set_false:N \l__report_code_box_bool
+    \int_compare:nNnT { \tl_count:N \l__report_code_tl } < { 21 }
+      {
+        \regex_match:nVF { [/\ ] } \l__report_code_tl
+          { \bool_set_true:N \l__report_code_box_bool }
+      }
+    \regex_replace_all:nnN { ([A-Za-z0-9\}\)] /) } { \1 \c{codebrk} } \l__report_code_tl
+    \regex_replace_all:nnN { ([A-Za-z0-9]) (\{) } { \1 \c{codemidbrk} \2 } \l__report_code_tl
+    \regex_replace_all:nnN { ([A-Za-z0-9\}\)] [\_\:\=\?\&]) } { \1 \c{codeweakbrk} } \l__report_code_tl
+    \regex_replace_all:nnN { ([A-Za-z0-9\}\)]) (\. [A-Za-z]) } { \1 \c{codeweakbrk} \2 } \l__report_code_tl
+    \regex_replace_all:nnN { ([A-Za-z0-9] \() } { \1 \c{codeweakbrk} } \l__report_code_tl
+    \int_compare:nNnT { \tl_count:N \l__report_code_tl } > { 28 }
+      {
+        \regex_replace_all:nnN { ([A-Za-z0-9] \-) ([A-Za-z0-9]) } { \1 \c{codelastbrk} \2 } \l__report_code_tl
+        \regex_replace_all:nnN { ([a-z0-9]) ([A-Z]) } { \1 \c{codelastbrk} \2 } \l__report_code_tl
+      }
+    % no en-dash ligature for "--"
+    \regex_replace_all:nnN { \-\- } { \- \c{codenolig} \- } \l__report_code_tl
+    \bool_if:NTF \l__report_code_box_bool
+      { \mbox { \ttfamily \frenchspacing \l__report_code_tl } }
+      { \texttt { \frenchspacing \l__report_code_tl } }
+  }
+\ExplSyntaxOff
+
+% A command line on its own line, kept on the same page as the sentence that introduces it.
+\makeatletter
+\newcommand{\shell}[1]{%
+  \begingroup\@beginparpenalty\@M
+  \begin{list}{}{\setlength{\leftmargin}{1.6em}\setlength{\rightmargin}{0pt}\setlength{\topsep}{4pt}}
+    \item\relax\small\code{#1}
+  \end{list}\endgroup}
+\makeatother
+
+% ---------------------------------------------------------------------------
+% Repository links. Every report item needs a pointer to the implementation.
+% \repo{path} links to the file or folder on main; \repolink{url-part}{text} for other pages.
+\newcommand{\repourl}{https://github.com/FEUP-DevOps-26-27/Group-2}
+\newcommand{\repo}[1]{\href{\repourl/tree/main/#1}{\code{#1}}}
+\newcommand{\repolink}[2]{\href{\repourl/#1}{#2}}
+
+% Drafting markers. Remove every \todo and \pending before submitting.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO:} #1\textbf{]}}}
+\newcommand{\done}{\textcolor{green!50!black}{\checkmark}}
+\newcommand{\pending}{\textcolor{red}{\textbf{todo}}}
+
+\title{%
+  \vspace{-1.6cm}%
+  \textbf{Group 2 --- Promoters \& Events}\\[0.4em]
+  \large Microservices-based Event Management System --- final report}
+\author{%
+  \normalsize Afonso Caetano (202303614) \quad Daniel Duarte (202306000) \quad João Furtado (202305812)\\
+  \normalsize Maurício Sardinha (202305312) \quad Vasco Gonçalves (202305513)}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+% ===== 00-problem =====
+\noindent\textbf{Problem.} The class project is a microservices-based event management application, built
+by five groups. Group~2 owns the \emph{Promoters \& Events} subsystem: promoter registration and the life cycle
+of events, from draft to completion, including the choice and booking of a place, postponement and the number of
+tickets that can be sold. The subsystem works with Reviews (Group~1), Tickets \& Billing (Group~3), the Users
+service, Gateway and message broker (Group~4) and Places (Group~5).
+
+\medskip
+\noindent\textbf{This report.} It follows the grading items: architecture (Section~\ref{sec:architecture}),
+resilience (Section~\ref{sec:resilience}), observability (Section~\ref{sec:observability}), implementation
+(Section~\ref{sec:implementation}) and integration (Section~\ref{sec:integration}). Each decision is justified
+where it is made; the Architecture Decision Records (ADRs) are listed in Appendix~\ref{app:adrs}. Every item
+points to its implementation in the repository \url{https://github.com/FEUP-DevOps-26-27/Group-2}.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ===== 01-architecture =====
+\section{Architecture}\label{sec:architecture}
+
+% ===========================================================================
+\subsection{Architecture diagram}\label{sec:diagram}
+
+Figure~\ref{fig:architecture} shows our two services, their databases and the services of the other groups that
+we talk to. The report names those services by what they do: \emph{Reviews} (Group~1), \emph{Tickets} (Group~3),
+the \emph{Users} service, the \emph{Gateway} and the broker (Group~4), and \emph{Places} (Group~5). Every
+interaction is listed in Table~\ref{tab:sync} (synchronous) and Table~\ref{tab:async} (asynchronous).
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{diagrams/png/architecture.png}
+  \caption[Architecture]{Architecture of the Promoters \& Events subsystem and the services it talks to.
+  \todo{Diagram being revised.}}
+  \label{fig:architecture}
+\end{figure}
+
+% ===========================================================================
+\subsection{Services and their operations}\label{sec:services}
+
+The subsystem has two microservices, each with its own database: the promoter service
+(\repo{services/promoter-service}) and the event service (\repo{services/event-service}). The event service
+runs as two processes built from one image (ADR~0003): \code{event-api} serves HTTP and may have several
+replicas; \code{event-worker} runs the outbox relay, the \emph{Event Ends} job and the \code{BookingCancelled}
+consumer, with exactly one replica so that the job and the relay never run twice.
+
+\paragraph{Decomposition.} We \emph{decompose by subdomain}: promoters are a supporting subdomain (partners of
+the platform), events are the core subdomain, and each service is one bounded context with its own vocabulary.
+Four reasons justify the boundary:
+\begin{itemize}
+  \item \textbf{Data ownership.} The promoter service keeps only what exists for a promoter: the tax ID, used
+        by Tickets for invoicing, and the contact email. Names and personal data stay in the Users service, so
+        they cannot drift. Changes to tax rules affect only the promoter service; new event formats only the
+        event service.
+  \item \textbf{Transactional integrity.} An event, its place booking data and its outgoing messages live in
+        the same service, so a state change and its publication are one local transaction (transactional
+        outbox, Section~\ref{sec:data}), with no saga.
+  \item \textbf{Load profiles.} The event service serves the public catalogue and has to scale; the promoter
+        service handles occasional writes. Keeping them apart lets us scale only what needs it.
+  \item \textbf{Limited coupling.} The promoter id is the user id forwarded by the Gateway, so the event
+        service checks ownership locally. Only \code{createEvent} calls the promoter service: if it is down,
+        new events cannot be created, but existing events can be edited and the catalogue stays available.
+\end{itemize}
+We rejected a single service (the two contexts change for different reasons and scale differently) and a finer
+split, for example a service only for place booking, which would turn the booking and the event change into a
+distributed transaction. The accepted cost is one more service to build and run.
+
+\paragraph{Internal design.} Each service has hexagonal layers (domain, application, adapters, composition
+root) and rich DDD aggregates: the \code{Event} aggregate checks every rule and applies the change, so no
+operation can bypass a rule (ADR~0002). Each command and query is one file under
+\repo{services/event-service/src/application}.
+
+\paragraph{Operations.} Tables~\ref{tab:ops-promoter} and~\ref{tab:ops-event} list every operation as a command
+or a query. The user is always the id forwarded by the Gateway; commands never take a promoter id as a
+parameter, so a user cannot act on behalf of another promoter. \emph{Owner} means that
+\code{event.promoterId} equals that id.
+\todo{\emph{Impl.}\ is a drafting aid: remove the column before submitting. Every operation listed must be
+implemented (grading item ``Operations work'').}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Promoter service operations.}\label{tab:ops-promoter}
+\begin{tabularx}{\textwidth}{@{}P{5.2cm} L c@{}}
+\toprule
+Operation & Rule & Impl. \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Commands}} \\
+\code{registerPromoter(taxId, contactEmail)} & Authenticated user who is not yet a promoter; valid,
+unregistered tax ID. & \pending \\
+\code{updatePromoterProfile(taxId, contactEmail)} & The user is a promoter; a new tax ID must be valid and
+unregistered. & \pending \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Queries}} \\
+\code{getPromoterProfile(promoterId)} & Returns the contact email; 404 if unknown. & \pending \\
+\code{getTaxId(promoterId)} & Caller is the promoter or the Tickets service; 403 otherwise. & \pending \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Event service operations.}\label{tab:ops-event}
+\begin{tabularx}{\textwidth}{@{}P{5.2cm} L c@{}}
+\toprule
+Operation & Rule & Impl. \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Commands}} \\
+\code{createEvent} & The user is a promoter; valid category, dates in the future, \code{maxTickets} $> 0$.
+Creates a DRAFT. & \pending \\
+\code{updateEvent} & Owner; DRAFT or PUBLISHED; \code{maxTickets} $\le$ capacity and, if PUBLISHED, $\ge$
+tickets sold. & \pending \\
+\code{deleteEvent} & Owner; DRAFT; cancels the booking with Places if there is one. & \pending \\
+\code{bookPlace(eventId, placeId)} & Owner; DRAFT; venue capacity $\ge$ \code{maxTickets}; Places accepts the
+booking. Replaces a previous booking (Rebooking). & \done \\
+\code{publishEvent} & Owner; DRAFT with a booked place; emits \code{EventPublished}. & \pending \\
+\code{postponeEvent} & Owner; PUBLISHED; rebooks if the booked days change; emits \code{EventPostponed}. &
+\pending \\
+\code{cancelEvent} & Owner; PUBLISHED; emits \code{EventCancelled}. & \pending \\
+\code{completeEvent} & Run by the \emph{Event Ends} job; PUBLISHED and ended; emits \code{EventCompleted}. &
+\done \\
+\code{handleBookingCancelled} & Triggered by \code{BookingCancelled} from Places: a DRAFT loses its place, a
+PUBLISHED event is cancelled. & \done \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Queries}} \\
+\code{requestPlaces(eventId, city?)} & Owner; DRAFT; venues free on the event's days with capacity $\ge$
+\code{maxTickets}, with their rating. & \done \\
+\code{getEventDetails(eventId)} & Public; a DRAFT only for its owner. & \pending \\
+\code{findEvents(filters, page)} & Public catalogue of PUBLISHED events. & \pending \\
+\code{listMyEvents(status?)} & The promoter's own events. & \pending \\
+\code{getEventRating(eventId)} & Authenticated; rating (and reviews) read from Reviews. & \pending \\
+\code{getReviewEligibility(venueId, userId)} & Reviews service only: has the user a COMPLETED event at the
+venue? & \pending \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Event life cycle.} DRAFT $\rightarrow$ PUBLISHED $\rightarrow$ COMPLETED or CANCELLED
+(Figure~\ref{fig:lifecycle}). The operations allowed in each state are one transition table used by the
+aggregate (\repo{services/event-service/src/domain/event-lifecycle.ts}).
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{diagrams/png/event-lifecycle.png}
+  \caption[Event life cycle]{Event life cycle. \todo{Diagram being revised.}}
+  \label{fig:lifecycle}
+\end{figure}
+
+% ===========================================================================
+\subsection{Data management}\label{sec:data}
+
+\paragraph{Database per service.} Each service owns a PostgreSQL database (\code{promoter-db} and
+\code{event-db} in \repo{docker-compose.yml}); no service reads another's tables. Schemas and migrations are
+managed with Prisma inside each service.
+\todo{The promoter service has no Prisma schema yet.}
+
+\paragraph{Data owned by other services.} Table~\ref{tab:foreign-data} says how each piece is obtained.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Data owned by other services and how the event service obtains it.}\label{tab:foreign-data}
+\begin{tabularx}{\textwidth}{@{}P{3.0cm} P{2.5cm} L@{}}
+\toprule
+Data & Owner & How and why \\
+\midrule
+Place name and city & Places & \textbf{Local copy} stored on the event when the place is booked, because the
+public catalogue must show them without calling Places. Places publishes no message when a venue changes, so
+the copy is taken over REST (\code{GET /venues/{venueId}}) on booking, and refreshed on publication and owner reads \todo{publishEvent and the owner reads (\#14, \#16) are not implemented yet}. If
+Places is down the stored copy is used (fallback, Section~\ref{sec:fallback}). \\
+Venue capacity & Places & \textbf{Read at request time} (\code{GET /venues/{venueId}}) before every booking,
+because the capacity rule must use the current value. \\
+Available venues and ratings & Places & \textbf{API composition}: \code{requestPlaces} forwards the search to
+\code{GET /venues}; nothing is stored. \\
+Booking id & Places & Stored as the event's \code{reservationId} when Places accepts the booking. \\
+Tickets sold & Tickets & \textbf{Read at request time}, only when \code{maxTickets} is lowered or the place
+changes. \\
+Event rating and reviews & Reviews & \textbf{API composition}, read on each \code{getEventRating}; never
+stored. \\
+Is the user a promoter? & Promoter service & \textbf{Synchronous call} in \code{createEvent}. \\
+User name & Users & Not needed by our services. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{A write in two services: booking a place.} Booking a place changes Places (the booking) and the
+event service (the event's place). We use neither a distributed transaction nor an orchestrated saga; the flow
+is in \repo{services/event-service/src/application/booking-flow.ts}:
+\begin{enumerate}
+  \item The venue is read and every rule is checked first, so most refusals happen before Places is called.
+  \item \code{POST /bookings} is sent. A Rebooking sends \code{replacesBookingId}, and Places swaps the two
+        bookings in one transaction of its own.
+  \item The event is saved. If saving a \emph{first} booking fails, the booking is cancelled
+        (\code{DELETE /bookings/{id}}, a compensating action). A \emph{Rebooking} is never compensated, because
+        the old booking no longer exists and the event would be left without a place: the save is retried up
+        to three times, re-reading the current booking id from Places (\code{GET /bookings?eventId=}) when
+        needed.
+\end{enumerate}
+
+\paragraph{Every other change: transactional outbox.} The changes that other groups must learn about
+(publication, postponement, cancellation, completion) are local to the event service. The command stores the
+state change and the outgoing message in one local transaction, and the worker publishes the message afterwards
+(ADR~0005). So no message is lost, none is sent for a change that was rolled back, and delivery is at least
+once. Section~\ref{sec:messaging} describes the implementation. Concurrent writes to the same event are caught
+by optimistic concurrency on a \code{version} column and answered with 409 (ADR~0006).
+
+% ===========================================================================
+\subsection{Communication}\label{sec:communication}
+
+\paragraph{Rule.} An interaction is \textbf{synchronous} when the caller needs the answer to continue or to
+answer the user (a refusal from Places must reach the promoter in the same request). It is
+\textbf{asynchronous} when the caller only announces a fact and other groups react at their own pace (refunds,
+ticket offers, reviews): the request then does not depend on their availability
+(Tables~\ref{tab:sync} and~\ref{tab:async}).
+
+\begin{table}[!htb]
+\centering\small
+\caption{Synchronous interactions (REST).}\label{tab:sync}
+\begin{tabularx}{\textwidth}{@{}l P{5.7cm} L@{}}
+\toprule
+From $\rightarrow$ to & Endpoint & Why synchronous \\
+\midrule
+Event $\rightarrow$ Places & \code{GET /venues} & \code{requestPlaces} returns the list to the user. \\
+Event $\rightarrow$ Places & \code{GET /venues/{venueId}} & Capacity check before booking; place copy
+refresh. \\
+Event $\rightarrow$ Places & \code{POST /bookings} & The promoter must know if the booking was accepted. \\
+Event $\rightarrow$ Places & \code{DELETE /bookings/{id}} & Compensation of a first booking;
+\code{deleteEvent}. \\
+Event $\rightarrow$ Places & \code{GET /bookings?eventId=} & Recovery of the current booking id. \\
+Event $\rightarrow$ Promoter & \code{GET /promoters/{userId}} & \code{createEvent} must know if the user is a
+promoter. \\
+Event $\rightarrow$ Tickets & \code{GET /ticketing/events/{id}/sales} & Lowering \code{maxTickets} is refused if below. \\
+Event $\rightarrow$ Reviews & \code{GET /api/v1/ratings/events/{id}}, \code{GET /api/v1/reviews} & Returned to the user. \\
+Reviews $\rightarrow$ Event & \code{GET /events/review-eligibility} & Reviews decides before accepting a
+review. \\
+Tickets $\rightarrow$ Promoter & \code{GET /promoters/{id}/tax-id} & Needed to issue an invoice. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Calls between services go directly, not through the Gateway, to the callee's internal listener (on the
+private network) with \code{X-Service-Name}: we send \code{events} to Places, and Tickets and Reviews reach our
+internal listener the same way (Section~\ref{sec:security}). Every outbound call has a timeout and a circuit breaker
+(Section~\ref{sec:timeout-breaker}).
+
+\begin{table}[!htb]
+\centering\small
+\caption{Asynchronous interactions on the shared RabbitMQ broker (owned by Group~4).}\label{tab:async}
+\begin{tabularx}{\textwidth}{@{}l l l L@{}}
+\toprule
+Message and routing key & Exchange & Producer & Consumers \\
+\midrule
+\code{EventPublished} & \code{events} & Event & Tickets (creates ticket offers) \\
+\code{EventPostponed} & \code{events} & Event & Tickets (updates ticket dates) \\
+\code{EventPlaceChanged} & \code{events} & Event & Tickets (informs buyers) \\
+\code{EventCancelled} & \code{events} & Event & Tickets (refunds), Places (releases the booking) \\
+\code{EventCompleted} & \code{events} & Event & Reviews (opens reviews) \\
+\code{BookingCancelled} & \code{places} & Places & Event service, queue
+\code{event-service.booking-cancelled} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Exchanges, keys and queues.} Both exchanges are durable \emph{topic} exchanges and the routing key is
+the message type, so each consumer binds only to the types it needs. Every message has the envelope
+\code{{messageId, type, occurredAt, schemaVersion, payload}}, defined once with Zod in
+\repo{packages/contracts}. RabbitMQ has no consumer groups; the equivalent is the queue. Our consumer reads from
+one durable queue, \code{event-service.booking-cancelled}, bound to \code{places} with key
+\code{BookingCancelled}. Every replica of the worker would share that queue (competing consumers), so each
+message is handled once by the service. Messages that cannot be handled go through \code{event-service.dlx} to
+\code{event-service.booking-cancelled.dlq} (ADR~0008). The topology is declared in
+\repo{services/event-service/src/adapters/messaging/topology.ts}.
+\todo{Name the queue each other group uses for our messages, once they confirm.}
+
+% ===========================================================================
+\subsection{Security design}\label{sec:security}
+
+\paragraph{Authentication.} Users log in to Group~4's Users service, which issues an RS256 JWT. The token
+carries \code{sub} (the user id), \code{roles} (a comma-separated string), \code{iss} (the Gateway URL) and
+\code{aud} \code{dcn-event-platform}. The token is validated \textbf{twice}:
+\begin{itemize}
+  \item at the Gateway (Group~4's JWT authorizer);
+  \item \textbf{in our services} (ADR~0010, superseding ADR~0004), which check the signature against Group~4's
+        public keys (JWKS, cached), the issuer, the audience and the expiry.
+\end{itemize}
+The Gateway forwards to our \textbf{public} URL, so anyone could call us directly with forged \code{X-User-Id}
+or \code{X-User-Roles} headers. We therefore take the identity from the verified token's \code{sub} and the
+roles from its \code{roles} claim, and ignore those headers. A missing token on a protected route gives 401
+\code{unauthenticated}, and an invalid, expired or foreign token gives 401 \code{invalid-token}. Both carry
+\code{WWW-Authenticate: Bearer}. The code is shared by both services: \repo{packages/auth}, used from
+\repo{services/event-service/src/adapters/http/auth.ts}.
+
+\paragraph{Services calling us.} Group~3 (\code{tickets}) and Group~1 (\code{reviews}) call us directly with
+\code{X-Service-Name}. We follow Group~5's model (their ADR-0011), so the subsystem has one rule. Each service
+runs two listeners:
+\begin{itemize}
+  \item the \textbf{public} one (port 3002) accepts only Bearer tokens and ignores \code{X-Service-Name};
+  \item the \textbf{internal} one (port 3003), on the private network only and never published, also accepts
+        \code{X-Service-Name} from an allowed list.
+\end{itemize}
+Service-only routes such as \code{getReviewEligibility} exist only on the internal listener.
+
+\paragraph{Roles.} The roles are Group~4's: \code{client} (every new user), \code{promoter},
+\code{venue-manager} and \code{admin} (granted by an admin). Each route declares its rule in \code{defineRoute}
+(\repo{services/event-service/src/adapters/http/route.ts}). A valid token without the required role gets 403
+\code{forbidden-role}. Ownership is checked on top of the role, by the aggregate (403 \code{not-event-owner}).
+Table~\ref{tab:roles} lists the rules. \code{client}, \code{venue-manager} and \code{admin} grant nothing
+extra in our services.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Who may call each operation.}\label{tab:roles}
+\begin{tabularx}{\textwidth}{@{}P{7.4cm} L@{}}
+\toprule
+Operation & Rule \\
+\midrule
+\code{findEvents} & public \\
+\code{getEventDetails} & public; a DRAFT only for its owner \\
+\code{getEventRating}, \code{registerPromoter}, \code{getPromoterProfile} & any authenticated user \\
+\code{createEvent}, \code{listMyEvents}, \code{updatePromoterProfile} & role \code{promoter} \\
+\code{requestPlaces}, \code{bookPlace}, \code{updateEvent}, \code{deleteEvent}, \code{publishEvent},
+\code{postponeEvent}, \code{cancelEvent} & role \code{promoter} and owner of the event \\
+\code{getTaxId} & the owner (role \code{promoter}), or service \code{tickets} (internal listener) \\
+\code{getReviewEligibility} & service \code{reviews} (internal listener) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Demo.} Two users with different roles: a \code{client} and a \code{promoter}. Locally the mocks
+issue the tokens (\code{POST /users/token}); with Group~4, they come from \code{POST /users/login}.
+\code{bookPlace} without a token gives 401, with the \code{client} token 403 \code{forbidden-role}, and with the
+\code{promoter} token who owns the event 200. Decoding each token (its payload is base64url) shows its
+\code{roles} claim. Script: \repo{services/event-service/scripts/smoke-booking.sh}.
+
+\paragraph{Alternatives considered.}
+\begin{itemize}
+  \item \textbf{Trust the Gateway's identity headers} (our first design, ADR~0004). Rejected once Group~4's
+        setup showed the Gateway forwards to a public URL: anyone could forge the headers.
+  \item \textbf{A shared secret (\code{X-Service-Key}) on service routes.} It works across networks, but
+        Groups~1 and~3 would have to change their clients and agree on secrets with us. Group~5 had already
+        chosen the internal listener.
+  \item \textbf{mTLS} between services, or an \textbf{IP allowlist} of the Gateway. mTLS needs certificates for
+        every group and environment. An allowlist does not work because AWS API Gateway's egress addresses are
+        shared and change, and it says nothing about the user.
+  \item \textbf{Rate limiting and \code{helmet} in each service.} Rate limiting is the Gateway's job.
+        \code{helmet}'s headers protect browser pages and add little to a JSON API.
+\end{itemize}
+
+\paragraph{Risks and mitigations.} Table~\ref{tab:risks} lists what can go wrong and what we do about it.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Security risks and mitigations.}\label{tab:risks}
+\begin{tabularx}{\textwidth}{@{}P{6.2cm} L@{}}
+\toprule
+What can go wrong & Mitigation \\
+\midrule
+Someone calls our public URL directly, bypassing the Gateway, and forges \code{X-User-Id} or
+\code{X-User-Roles}. & The services verify the JWT themselves and take the identity and roles only from it; the
+headers are ignored (ADR~0010). \\
+A forged, expired or foreign token. & RS256 signature against Group~4's JWKS, issuer, audience and expiry
+checked: 401. \\
+A user without the right role calls a promoter operation. & Role rule per route: 403 \code{forbidden-role}. \\
+Someone on the internet sends \code{X-Service-Name: tickets} to read a tax ID. & \code{X-Service-Name} is
+accepted only on the internal listener, which is never published; service-only routes do not exist on the
+public one. \\
+A role is revoked while a token is still valid. & Accepted risk: at most the token lifetime (1\,h, set by
+Group~4). \\
+Databases or the broker reached from outside. & Only the public API ports are published in the deployment;
+databases and the internal listener stay on the private network. \\
+A user acts on someone else's event. & The promoter id is never taken from the request; the aggregate checks
+the owner (Section~\ref{sec:services}). \\
+Internals leak in error responses. & 500 responses carry no error details in production; errors are
+problem+json (RFC~9457) with a stable \code{type}. \\
+Oversized requests. & \code{express.json()} limits the body size. \\
+Container breakout. & Containers run as the non-root \code{node} user. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ===== 02-resilience =====
+\section{Resilience patterns}\label{sec:resilience}
+
+% ===========================================================================
+\subsection{Timeout and circuit breaker on outbound calls}\label{sec:timeout-breaker}
+
+\paragraph{Failure it protects against.} The event service calls Places, Tickets, Reviews and the promoter
+service while a user waits. When one of them is \textbf{down} (connection refused, 5xx) or \textbf{slow}
+(accepts the connection and does not answer), a request would hang until the operating system gives up, and the
+pending calls would pile up and exhaust the service. The specification requires the caller to get a 503,
+without any data change, and the service itself to stay up.
+
+\paragraph{Where.}
+\begin{itemize}
+  \item \repo{services/event-service/src/adapters/clients/http-client.ts}: \code{ResilientHttpClient}, the
+        timeout and the breaker;
+  \item \repo{services/event-service/src/main/api.ts}: one instance per dependency, with the timeouts and breaker settings defined as constants in \repo{services/event-service/src/adapters/clients};
+  \item \repo{services/event-service/src/adapters/http/problem.ts}: the error is mapped to 503.
+\end{itemize}
+
+\paragraph{How it works.} Every call has its own timeout (\code{AbortSignal.timeout}) and runs inside an
+\code{opossum} circuit breaker. A timeout, a network error, a 5xx, a malformed 2xx body or an open breaker
+becomes \code{DependencyUnavailableError}, returned as 503
+\code{urn:group2:problem:dependency-unavailable}. A 4xx is a business answer (for example Places refusing a
+booking with 409 \code{days-taken}): it is handled as a refusal and never counts as a failure, so business
+refusals cannot open the breaker. The API's readiness check (\code{/health/ready}) looks only at our database,
+so a dependency that is down does not take our API out of rotation.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Timeout and breaker settings (named constants in code, not environment variables).}\label{tab:breaker}
+\begin{tabularx}{\textwidth}{@{}P{4.2cm} l L@{}}
+\toprule
+Setting & Value & Why \\
+\midrule
+Timeout, Places & 3\,s & The search and the booking are the heaviest calls; 3\,s is well above a normal answer
+and still acceptable for a user waiting. \\
+Timeout, promoter service, Tickets, Reviews & 2\,s & Simple reads by id. \\
+Error threshold & 50\,\% & Opens only when most calls fail, not on an occasional error. \\
+Volume threshold & 5 calls & No decision on too few calls in the window. \\
+Rolling window & 10\,s & Reacts within seconds to an outage. \\
+Reset timeout & 10\,s & After 10\,s the breaker lets one probe through (half-open); success closes it. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Why this pattern.} A timeout alone bounds each request, but while a dependency is down every request
+still waits the full timeout. The breaker turns that into an immediate 503 and gives the dependency room to
+recover. We rejected \textbf{retries with backoff} on synchronous calls: they multiply the latency of a user
+request, and \code{POST /bookings} is not idempotent, so a retry could book twice. A \textbf{service mesh} would
+do the same outside the code but is out of scope for a Compose deployment (ADR~0007).
+
+\paragraph{Verified behaviour.} The integration tests in
+\repo{services/event-service/test/integration/http/places-booking-flow.test.ts} run the real client against the
+mocks with fault injection: Places failing gives 503 and nothing is saved; Places slow gives 503 after the timeout; after repeated failures the breaker opens and calls
+fail in milliseconds, even after Places recovers, until the reset timeout. A manual run with
+\repo{services/event-service/scripts/smoke-booking.sh} gave: 503 after 3.03\,s with Places slow; about 15\,ms
+per call with the breaker open; 200 again about 11\,s after Places recovered.
+
+\paragraph{Demo.}
+\begin{enumerate}
+  \item Put the Places mock in \code{fail} or \code{slow} mode (\code{PUT /__mock/faults/places}), or stop the
+        Places container.
+  \item Call \code{PUT /events/{id}/place}: 503 \code{dependency-unavailable}.
+  \item Repeat to open the breaker (Grafana panel \emph{Circuit breaker state}).
+  \item Restore Places and see the breaker close after the reset timeout.
+\end{enumerate}
+\todo{Against the real Places service in the final demo, if Group~5 is deployed.}
+
+% ===========================================================================
+\subsection{Fallback to the stored place copy}\label{sec:fallback}
+
+\paragraph{Failure it protects against.} Places being \textbf{unavailable} (down, slow, or the breaker open)
+when a promoter reads their own events. Those reads refresh the stored place name and city from Places
+(Table~\ref{tab:foreign-data}); without a fallback the read would fail with 503 although the event data is
+ours.
+
+\paragraph{Where.}
+\begin{itemize}
+  \item \repo{services/event-service/src/application/place-copy-refresh.ts}: \code{PlaceCopyRefresh}.
+\end{itemize}
+
+\paragraph{How it works.} If Places is unavailable, the event is returned with the stored copy, one warning is
+logged and the metric \code{fallbacks_total{dependency="places", fallback="stored-place-copy"}} is incremented.
+A refusal from Places (unknown venue) also keeps the stored copy, but is not counted as a fallback because it
+is not an outage. If the copy changed, it is saved with optimistic concurrency and no outbox message.
+
+\paragraph{Why this pattern.} The place name and city change rarely and no decision depends on them, so a
+slightly stale value is better than an error (graceful degradation). Public catalogue reads never call Places
+at all: they always show the stored copy.
+
+\paragraph{Demo.} Stop or fail Places, then read \code{GET /events/{id}} as the owner: 200 with the stored
+place, a warning in the logs, and the Grafana panel \emph{Fallbacks (last 5 min)} goes up.
+\todo{\code{PlaceCopyRefresh} is wired in \code{main/api.ts} but no route calls it yet: \code{getEventDetails}
+(owner) and \code{listMyEvents} will (issues \#14 and \#16). The demo depends on them.}
+
+% ===== 03-observability =====
+\section{Observability patterns}\label{sec:observability}
+
+The observability stack is Prometheus (metrics), Tempo (traces), Loki with Grafana Alloy (logs) and one Grafana
+that links the three (ADR~0009). It runs in the same Compose file as the services, so one command starts
+everything:
+\shell{docker compose up --build}
+Configuration: \repo{observability}, \repo{docker-compose.yml}.
+
+% ===========================================================================
+\subsection{Application metrics and dashboards}\label{sec:metrics}
+
+\paragraph{Question it answers.} ``How is each service behaving right now: how many requests, how many fail,
+how slow are they?''
+
+\paragraph{Where.}
+\begin{itemize}
+  \item \repo{services/event-service/src/adapters/observability/metrics.ts}: the metrics of
+        Table~\ref{tab:metrics} (\code{prom-client}), served on \code{GET /metrics} by both \code{event-api}
+        and \code{event-worker};
+  \item \repo{observability/prometheus/prometheus.yml}: Prometheus scrapes both every 5\,s;
+  \item \repo{observability/grafana/dashboards/event-service.json}: the provisioned dashboard. It has rows for
+        HTTP (request rate and p95 latency by route, error rate as 4xx and 5xx), resilience (breaker state as
+        the worst state of each interval, breaker openings, dependency calls, fallbacks), messaging (outbox, consumption), the process (event loop lag, memory),
+        traces (requests that failed, requests slower than 1\,s; a click opens the trace) and logs (all, and
+        only errors and warnings).
+\end{itemize}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Metrics exposed by the event service.}\label{tab:metrics}
+\begin{tabularx}{\textwidth}{@{}P{6.5cm} P{2.3cm} L@{}}
+\toprule
+Metric & Type & Meaning \\
+\midrule
+\code{http_requests_total{method, route, status_code}} & Counter & Requests; errors are the 4xx/5xx
+\code{status_code} values. \\
+\code{http_request_duration_seconds} & Histogram & Latency per route, used for p95. \\
+\code{dependency_calls_total{dependency, outcome}} & Counter & Outbound calls by result. \\
+\code{circuit_breaker_state{dependency}} & Gauge & 0 closed, 1 half-open, 2 open. \\
+\code{circuit_breaker_opened_total{dependency}} & Counter & Times the breaker opened; unlike the gauge, an opening shorter than a scrape is never missed. \\
+\code{fallbacks_total{dependency, fallback}} & Counter & Fallbacks served (Section~\ref{sec:fallback}). \\
+\code{outbox_pending_messages}, \code{outbox_publish_total} & Gauge, Counter & Outbox backlog and relay
+results. \\
+\code{messages_consumed_total{queue, outcome}} & Counter & Consumed messages by result. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Why.} Prometheus and Grafana are the class defaults. We use \code{prom-client} rather than
+OpenTelemetry metrics because it gives the same result with fewer moving parts. Per-route labels use the route
+template (\code{/events/:eventId/place}), not the raw path, to keep cardinality bounded.
+\todo{Grading requires \emph{every} service: add \code{/metrics} to the promoter service and a Prometheus job
+for it, and show rate, error rate and p95 \emph{per service} on the dashboard (panels are currently per route of
+the event service). Consider an explicit error counter in addition to the \code{status_code} label.}
+
+\paragraph{Demo.} Send traffic with some failing requests (for example 503s with
+Places failing) and show the request rate, error rate and p95 panels change.
+
+% ===========================================================================
+\subsection{Distributed tracing}\label{sec:tracing}
+
+\paragraph{Question it answers.} ``Where did this request, or this message, go, and where did it fail or spend
+its time?''
+
+\paragraph{Where.}
+\begin{itemize}
+  \item \repo{services/event-service/src/main/telemetry.ts}: OpenTelemetry SDK, exported over OTLP/HTTP to
+        Tempo;
+  \item \repo{services/event-service/src/adapters/observability/tracing.ts}: messaging spans.
+\end{itemize}
+
+\paragraph{How it works.} Auto-instrumentation creates spans for incoming HTTP requests (Express), outbound
+calls to other services (undici) and database queries (pg), and adds the trace ids to the logs (pino). The hop
+through the outbox and the broker cannot be instrumented automatically, because the publish happens later in
+another process: the outbox row stores the W3C trace context, the relay continues that trace when it publishes
+and sends it as the AMQP \code{traceparent} header, and the consumer continues it. Every log line carries
+\code{trace_id} and \code{span_id}, so Grafana links a log line to its trace and a trace to its logs.
+
+\paragraph{Why.} Metrics say \emph{that} something is failing; a trace says \emph{where} for one request. We
+chose Tempo over Jaeger because it lives in the same Grafana as the metrics and logs and links to them
+(ADR~0009). Tracing is off unless \code{OTEL_EXPORTER_OTLP_ENDPOINT} is set.
+
+\paragraph{Demo.} Set Places to \code{slow} in the mocks and call \code{GET /events/{id}/places}: the client
+answers 503 after the 3\,s timeout. On the dashboard, the request appears in the \emph{Slow requests} traces
+panel (and the 503 in \emph{Requests that failed} and in the error logs). Opening the trace shows where the time
+went: the span of the call to Places took 3\,s and ended in the timeout, while the database query took a few
+milliseconds. From any error log line, the \code{TraceID} link opens the same trace. Run end to end on the full
+Compose stack on 2026-12-11.
+
+% ===========================================================================
+\subsection{Other observability in place}
+
+\begin{itemize}
+  \item \textbf{Health check API}: \code{GET /health/live} (the process is up) and \code{GET /health/ready}
+        (the database answers; the worker also checks the broker), used by the container health checks
+        (\repo{services/event-service/src/adapters/http/routes/platform.routes.ts}).
+  \item \textbf{Log aggregation}: structured JSON logs (pino) with a request id (\code{X-Request-Id}) and the
+        trace ids, collected from the containers by Alloy into Loki (\repo{observability/alloy/config.alloy}).
+\end{itemize}
+
+% ===== 04-implementation =====
+\section{Implementation}\label{sec:implementation}
+
+% ===========================================================================
+\subsection{OpenAPI specification}
+
+The event service's OpenAPI 3.1 file is \repo{openapi/event-service.yaml}, also served live at
+\code{GET /openapi.json}. It is \textbf{generated from the code}: every route is declared once with
+\code{defineRoute} (\repo{services/event-service/src/adapters/http/route.ts}), with Zod schemas for the path,
+query, body and every response. The same declaration validates requests at run time and writes the file
+(\code{npm run openapi}). CI runs \code{npm run openapi:check} and fails if the committed file differs from the
+code, so the file cannot drift from the running service. Errors are documented as problem+json (RFC~9457) with
+a stable \code{type}, \code{urn:group2:problem:<code>}.
+
+\paragraph{Why generated.} A hand-written file is easy to forget when a route changes, and the grading checks
+that paths, status codes and bodies match the running service. Generating the file from the validation schemas
+makes that true by construction.
+\todo{OpenAPI file for the promoter service; validate both files with a linter (for example Redocly) and say
+so.}
+
+% ===========================================================================
+\subsection{Secrets management}
+
+Configuration is read from environment variables only, validated at start-up (\code{config.ts} in each service).
+\code{.env} is in \repo{.gitignore}, and the committed \repo{.env.example} lists every variable needed to run.
+Only essential values are environment variables (URLs, credentials, ports); tuning values such as timeouts and
+breaker settings are named constants in code.
+The \code{secrets} job of \repo{.github/workflows/ci.yml} runs gitleaks (v8.30.1, the official image) over the
+full history on every push and pull request, and fails the run on any finding. The scan is clean with the
+default rules and no allowlist: \code{.env.example} holds only local development defaults
+(\code{postgres/postgres}, \code{guest/guest}), which the rules do not flag. The same scan runs locally with
+\shell{docker run --rm -v "\$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v}
+\todo{Link a clean \code{secrets} run on main.}
+
+% ===========================================================================
+\subsection{Containers and deployment}
+
+Each service has a multi-stage Dockerfile built from the repository root
+(\repo{services/event-service/Dockerfile}, \repo{services/promoter-service/Dockerfile}); the image runs as the
+non-root \code{node} user with a \code{HEALTHCHECK}. \repo{docker-compose.yml} starts the whole subsystem with
+one command:
+\shell{cp .env.example .env \&\& docker compose up --build}
+It runs \code{promoter-api}, \code{promoter-db}, \code{event-api}, \code{event-worker} and \code{event-db};
+\code{event-migrate}, a one-shot job that applies the database migrations before the API and the worker start;
+the broker; and the mocks of Reviews, Tickets and Places. Database data lives in the named volumes
+\code{promoter-db-data} and \code{event-db-data}, so it survives \code{docker compose down} and \code{up}.
+\todo{Deployment target and how it is run (required by 2026-12-16).}
+
+% ===========================================================================
+\subsection{Asynchronous messaging}\label{sec:messaging}
+
+\paragraph{Publishing.} The outbox of Section~\ref{sec:data} (ADR~0005) is written through a
+\code{UnitOfWork}, which gives each command one database transaction for the event change and its message. The
+worker's relay publishes pending rows every second and marks them sent. A publish that fails is retried with exponential
+backoff (1\,s to 60\,s); while the broker is unreachable the relay waits for the next poll. Code:
+\repo{services/event-service/src/adapters/db/prisma-unit-of-work.ts} and
+\repo{services/event-service/src/adapters/messaging/outbox-relay.ts}.
+
+\paragraph{Consuming.} The \code{BookingCancelled} consumer is idempotent: the message id is recorded in a
+\code{processed_message} table in the same transaction as the change and the outbox row, so a duplicate is
+acknowledged and ignored. A malformed message is dead-lettered at once; a handler failure is requeued once,
+then dead-lettered (ADR~0008). Exchanges, keys and queues are in Table~\ref{tab:async}. Code:
+\repo{services/event-service/src/adapters/messaging/booking-cancelled-consumer.ts}.
+
+\paragraph{Demo.} With the mocks: trigger a \code{BookingCancelled} from the Places mock and show the event
+service cancelling the event and writing \code{EventCancelled}.
+\todo{With the real groups: an event we publish consumed by Tickets or Reviews, or the \code{BookingCancelled}
+of Places consumed by us.}
+
+% ===========================================================================
+\subsection{Continuous integration}
+
+\repo{.github/workflows/ci.yml} runs on every pull request and every push to \code{main}:
+\begin{itemize}
+  \item \textbf{quality}: format check, lint, typecheck, build, OpenAPI drift check, and the tests with
+        coverage. The coverage gate is \textbf{50\,\%} of lines, branches, functions and statements per
+        workspace (\repo{vitest.shared.ts}), the bar the course sets. Integration tests use real PostgreSQL
+        and RabbitMQ containers (Testcontainers).
+  \item \textbf{secrets}: gitleaks over the full git history (every commit, not only the change), blocking.
+  \item \textbf{docker-build}: builds the image of every folder with a Dockerfile (both services and the
+        mocks), after \code{quality} passes.
+\end{itemize}
+\paragraph{A run that failed the gate.}
+\href{https://github.com/FEUP-DevOps-26-27/Group-2/actions/runs/48771889166}{Run 48771889166} (pull request
+\#45) failed the coverage gate: the first commit added the shared JWT package \repo{packages/auth} with a single
+test, so its coverage was 19.78\,\% of lines (12.5\,\% of functions), below the 50\,\% threshold, and the
+\code{quality} job stopped. The next commit added the package's tests (100\,\% of lines) and the run passed.
+\todo{Link the latest green run on main.}
+
+% ===========================================================================
+\subsection{Project management on GitHub}
+
+Work is tracked in GitHub issues, one per operation or infrastructure piece, each with an assignee, and reaches
+\code{main} through pull requests
+(\repolink{issues}{issues}, \repolink{pulls?q=is\%3Apr}{pull requests}).
+\todo{Numbers at submission: issues, merged PRs, share of changes through PRs (must be above 80\,\%), commits
+per member.}
+
+% ===== 05-integration =====
+\section{Integration}\label{sec:integration}
+
+\subsection{End-to-end scenario}
+\todo{One user scenario across our subsystem and at least one other group, as a numbered sequence of calls and
+events, run against the real services. Candidate: a promoter creates an event, requests places and books one
+(Places), publishes it (\code{EventPublished} $\rightarrow$ Tickets opens sales), a user buys a ticket
+(Tickets), the event ends (\code{EventCompleted} $\rightarrow$ Reviews opens reviews) and the user reviews it.}
+
+\subsection{Shared infrastructure}
+\todo{Requests through the Gateway with a token issued by the Users service; events on the shared broker.}
+
+\subsection{Integrated deployment}
+\todo{The shared configuration (combined Compose file or Kubernetes manifests) that starts our subsystem with
+the ones it depends on.}
+
+\appendix
+% ===== 90-adrs =====
+\section{Architecture Decision Records}\label{app:adrs}
+
+Each record states the context, the decision, the alternatives considered and the consequences. The full texts
+are in \repo{docs/adr}.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Architecture Decision Records.}\label{tab:adrs}
+\begin{tabularx}{\textwidth}{@{}l L@{}}
+\toprule
+ADR & Decision \\
+\midrule
+0001 & One repository with npm workspaces: two independent services and a shared contracts package for the
+message schemas. \\
+0002 & Rich DDD aggregates inside hexagonal layers. \\
+0003 & API and worker as two processes from one image, with exactly one worker. \\
+0004 & Security model: trust the Gateway's identity headers. \textit{Superseded by 0010.} \\
+0005 & Transactional outbox, written through a unit of work. \\
+0006 & Optimistic concurrency with a version column. \\
+0007 & Timeout and circuit breaker on outbound calls. \\
+0008 & Idempotent consumer and dead-letter queue. \\
+0009 & Observability: prom-client and Prometheus, OpenTelemetry traces to Tempo, logs to Loki, one Grafana. \\
+0010 & Verify the Users JWT in each service, roles from the token, service calls only on an internal listener. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

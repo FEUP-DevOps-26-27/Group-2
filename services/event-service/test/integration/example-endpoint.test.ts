@@ -1,7 +1,6 @@
 // Worked example for endpoint authors (see README "How to add an endpoint"). The routes below
 // exist only in this test, so no real issue is taken; real commands/queries live in
 // src/application and real routers in src/adapters/http.
-import type { Express } from 'express';
 import { pino } from 'pino';
 import request from 'supertest';
 import { afterAll, beforeEach, expect, it } from 'vitest';
@@ -9,12 +8,13 @@ import { z } from 'zod';
 import { PrismaEventRepository } from '../../src/adapters/db/prisma-event-repository.js';
 import { PrismaUnitOfWork } from '../../src/adapters/db/prisma-unit-of-work.js';
 import { createApp } from '../../src/adapters/http/app.js';
-import { identity, requireUser } from '../../src/adapters/http/auth.js';
-import { input, validate } from '../../src/adapters/http/validate.js';
+import { identity } from '../../src/adapters/http/auth.js';
+import { bind, defineRoute, jsonResponse, problemResponse } from '../../src/adapters/http/route.js';
 import { IntegrationEventMapper } from '../../src/application/integration-events.js';
 import type { EventRepository, UnitOfWork } from '../../src/application/ports.js';
 import { EventNotFoundError } from '../../src/domain/errors.js';
 import { CancellationReason } from '../../src/domain/event-lifecycle.js';
+import { asUser, testVerifier } from '../support/auth.js';
 import { describeDb, testPrisma, truncateAll } from '../support/db.js';
 import { aDraft, anEvent } from '../support/events.js';
 
@@ -48,29 +48,59 @@ class ExampleCancelEvent {
   }
 }
 
-// --- adapters/http/<feature>-router.ts: caller rule → validate → use case → response ----------
+// --- adapters/http/routes/<feature>.routes.ts: the documented contract (schemas, auth, responses) --
 const eventIdParams = z.object({ eventId: z.string().min(1) });
 const cancelBody = z.object({ reason: z.string().min(1) });
+// The response is the contract, not the domain snapshot: map to it explicitly. A schema reused by
+// several routes gets `.meta({ id })` and becomes one `components.schemas` entry.
+const exampleEventSchema = z
+  .object({ eventId: z.string(), title: z.string(), status: z.string() })
+  .meta({ id: 'ExampleEvent' });
 
+const getEventRoute = defineRoute({
+  operationId: 'exampleGetEvent',
+  method: 'get',
+  path: '/example/events/:eventId',
+  summary: 'Get an event',
+  tags: ['Example'],
+  auth: 'public',
+  request: { params: eventIdParams },
+  responses: {
+    200: jsonResponse(exampleEventSchema, 'The event.'),
+    404: problemResponse('The event does not exist or is not visible to the caller.'),
+  },
+});
+
+const cancelEventRoute = defineRoute({
+  operationId: 'exampleCancelEvent',
+  method: 'post',
+  path: '/example/events/:eventId/cancel',
+  summary: 'Cancel an event',
+  tags: ['Example'],
+  auth: 'user',
+  request: { params: eventIdParams, body: cancelBody },
+  responses: {
+    204: { description: 'The event is cancelled.' },
+    403: problemResponse('The caller does not own the event.'),
+    404: problemResponse('The event does not exist.'),
+  },
+});
+
+const exampleDefinitions = [getEventRoute, cancelEventRoute];
+
+// --- main/api.ts: bind each definition to a handler (caller rule and validation come from it) ----
+// `params`/`body` are typed from the schemas, and `res.json` accepts only a declared JSON response.
 function exampleRoutes(getEvent: ExampleGetEvent, cancelEvent: ExampleCancelEvent) {
-  return (app: Express): void => {
-    app.get('/example/events/:eventId', validate({ params: eventIdParams }), async (_req, res) => {
-      const { params } = input<unknown, z.infer<typeof eventIdParams>>(res);
-      res.json(await getEvent.execute(params.eventId, identity(res).userId));
-    });
-    app.post(
-      '/example/events/:eventId/cancel',
-      requireUser,
-      validate({ params: eventIdParams, body: cancelBody }),
-      async (_req, res) => {
-        const { params, body } = input<z.infer<typeof cancelBody>, z.infer<typeof eventIdParams>>(
-          res,
-        );
-        await cancelEvent.execute(params.eventId, identity(res).userId!, body.reason);
-        res.status(204).end();
-      },
-    );
-  };
+  return [
+    bind(getEventRoute, async ({ params }, res) => {
+      const event = await getEvent.execute(params.eventId, identity(res).userId);
+      res.json({ eventId: event.eventId, title: event.title, status: event.status });
+    }),
+    bind(cancelEventRoute, async ({ params, body }, res) => {
+      await cancelEvent.execute(params.eventId, identity(res).userId!, body.reason);
+      res.status(204).end();
+    }),
+  ];
 }
 
 describeDb('example endpoint (pattern to copy)', () => {
@@ -79,10 +109,12 @@ describeDb('example endpoint (pattern to copy)', () => {
   // --- main/api.ts: the composition root wires adapters into use cases into routes ----------
   const app = createApp({
     logger: pino({ level: 'silent' }),
-    registerRoutes: exampleRoutes(
+    routes: exampleRoutes(
       new ExampleGetEvent(repo),
       new ExampleCancelEvent(new PrismaUnitOfWork(prisma), new IntegrationEventMapper()),
     ),
+    documentedRoutes: exampleDefinitions,
+    verifier: testVerifier,
   });
 
   beforeEach(() => truncateAll(prisma));
@@ -102,7 +134,7 @@ describeDb('example endpoint (pattern to copy)', () => {
     expect((await request(app).get(`/example/events/${draft.eventId}`)).status).toBe(404);
     const own = await request(app)
       .get(`/example/events/${draft.eventId}`)
-      .set('X-User-Id', 'owner');
+      .set(await asUser('owner'));
     expect(own.status).toBe(200);
   });
 
@@ -111,7 +143,7 @@ describeDb('example endpoint (pattern to copy)', () => {
     await repo.add(event);
     const res = await request(app)
       .post(`/example/events/${event.eventId}/cancel`)
-      .set('X-User-Id', 'owner')
+      .set(await asUser('owner'))
       .send({ reason: 'Artist ill' });
     expect(res.status).toBe(204);
     expect((await repo.findById(event.eventId))?.status).toBe('CANCELLED');
@@ -124,10 +156,20 @@ describeDb('example endpoint (pattern to copy)', () => {
     await repo.add(event);
     const url = `/example/events/${event.eventId}/cancel`;
     expect((await request(app).post(url).send({ reason: 'x' })).status).toBe(401);
-    const other = await request(app).post(url).set('X-User-Id', 'someone').send({ reason: 'x' });
+    const other = await request(app)
+      .post(url)
+      .set(await asUser('someone'))
+      .send({ reason: 'x' });
     expect(other.status).toBe(403);
     expect(other.body.type).toBe('urn:group2:problem:not-event-owner');
-    expect((await request(app).post(url).set('X-User-Id', 'owner').send({})).status).toBe(400);
+    expect(
+      (
+        await request(app)
+          .post(url)
+          .set(await asUser('owner'))
+          .send({})
+      ).status,
+    ).toBe(400);
     expect(await prisma.outboxMessage.count()).toBe(0);
   });
 });

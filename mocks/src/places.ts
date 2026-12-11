@@ -4,52 +4,101 @@ import { z } from 'zod';
 import type { CancellationPublisher } from './booking-cancelled-publisher.js';
 import { sendProblem } from './problem.js';
 
-const PROBLEM_BASE = 'https://places.mock/problems';
+const PROBLEM_BASE = '/problems';
+const DAY_MS = 86_400_000;
 
 interface Venue {
-  venueId: string;
+  id: string;
+  venueManagerId: string;
   name: string;
-  city: string;
+  address: { street: string; postalCode: string; city: string };
+  coordinates: { latitude: number; longitude: number };
   capacity: number;
+  area: number;
+  pricePerDay: string;
+  type: string;
+  images: string[];
+  equipment: string[];
+  rooms: { name: string; capacity: number }[];
+  listed: boolean;
+  roomCount: number;
   rating?: number;
 }
 
 interface Booking {
-  bookingId: string;
-  venueId: string;
+  id: string;
   eventId: string;
+  promoterId: string;
+  venueId: string;
   firstDay: string;
   lastDay: string;
+  amount: string;
 }
+
+const MANAGER_ID = '99999999-9999-4999-8999-999999999999';
 
 export const SEEDED_VENUES: readonly Venue[] = [
   {
-    venueId: '11111111-1111-4111-8111-111111111111',
+    id: '11111111-1111-4111-8111-111111111111',
+    venueManagerId: MANAGER_ID,
     name: 'Coliseu do Porto',
-    city: 'Porto',
+    address: { street: 'Rua de Passos Manuel 137', postalCode: '4000-385', city: 'Porto' },
+    coordinates: { latitude: 41.1469, longitude: -8.6058 },
     capacity: 500,
+    area: 1200,
+    pricePerDay: '800.00',
+    type: 'auditorium',
+    images: [],
+    equipment: ['PA system', 'Stage lighting'],
+    rooms: [{ name: 'Main hall', capacity: 500 }],
+    listed: true,
+    roomCount: 1,
     rating: 4.5,
   },
   {
-    venueId: '22222222-2222-4222-8222-222222222222',
+    id: '22222222-2222-4222-8222-222222222222',
+    venueManagerId: MANAGER_ID,
     name: 'Altice Arena',
-    city: 'Lisbon',
+    address: { street: 'Rossio dos Olivais', postalCode: '1990-231', city: 'Lisbon' },
+    coordinates: { latitude: 38.7684, longitude: -9.0944 },
     capacity: 2000,
+    area: 9000,
+    pricePerDay: '4500.00',
+    type: 'pavilion',
+    images: [],
+    equipment: ['PA system', 'Stage lighting', 'Video wall'],
+    rooms: [{ name: 'Arena', capacity: 2000 }],
+    listed: true,
+    roomCount: 1,
     rating: 4.1,
   },
   {
-    venueId: '33333333-3333-4333-8333-333333333333',
+    id: '33333333-3333-4333-8333-333333333333',
+    venueManagerId: MANAGER_ID,
     name: 'Hard Club',
-    city: 'Porto',
+    address: { street: 'Praca do Infante Dom Henrique', postalCode: '4050-297', city: 'Porto' },
+    coordinates: { latitude: 41.1406, longitude: -8.6153 },
     capacity: 50,
+    area: 180,
+    pricePerDay: '250.00',
+    type: 'other',
+    images: [],
+    equipment: ['PA system'],
+    rooms: [{ name: 'Club room', capacity: 50 }],
+    listed: true,
+    roomCount: 1,
   },
 ];
 
 const day = z.iso.date();
+const today = () => new Date().toISOString().slice(0, 10);
+const countDays = (firstDay: string, lastDay: string) =>
+  Math.round((Date.parse(lastDay) - Date.parse(firstDay)) / DAY_MS) + 1;
 const bookingBody = z
   .object({
-    venueId: z.string().min(1),
     eventId: z.string().min(1),
+    promoterId: z.string().min(1),
+    venueId: z.string().min(1),
     firstDay: day,
     lastDay: day,
     replacesBookingId: z.string().min(1).optional(),
@@ -69,14 +118,14 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
     res.json(
       SEEDED_VENUES.filter(
         (v) =>
-          (city === undefined || v.city.toLowerCase() === city) &&
+          (city === undefined || v.address.city.toLowerCase() === city) &&
           (Number.isNaN(min) || v.capacity >= min),
       ),
     );
   });
 
   router.get('/venues/:venueId', (req, res) => {
-    const venue = SEEDED_VENUES.find((v) => v.venueId === req.params.venueId);
+    const venue = SEEDED_VENUES.find((v) => v.id === req.params.venueId);
     if (!venue) return refuse(res, 404, 'not-found', 'No such venue');
     res.json(venue);
   });
@@ -84,11 +133,10 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
   router.post('/bookings', (req, res) => {
     const parsed = bookingBody.safeParse(req.body);
     if (!parsed.success) return refuse(res, 400, 'invalid-body', parsed.error.message);
-    const { venueId, eventId, firstDay, lastDay, replacesBookingId } = parsed.data;
+    const { eventId, promoterId, venueId, firstDay, lastDay, replacesBookingId } = parsed.data;
 
-    if (!SEEDED_VENUES.some((v) => v.venueId === venueId)) {
-      return refuse(res, 422, 'unknown-venue', `Unknown venue ${venueId}`);
-    }
+    const venue = SEEDED_VENUES.find((v) => v.id === venueId);
+    if (!venue) return refuse(res, 422, 'unknown-venue', `Unknown venue ${venueId}`);
     if (replacesBookingId !== undefined && !bookings.has(replacesBookingId)) {
       return refuse(res, 422, 'unknown-booking', `Unknown booking ${replacesBookingId}`);
     }
@@ -98,7 +146,7 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
     }
     const clash = live.some(
       (b) =>
-        b.bookingId !== replacesBookingId &&
+        b.id !== replacesBookingId &&
         b.venueId === venueId &&
         b.firstDay <= lastDay &&
         firstDay <= b.lastDay,
@@ -106,8 +154,16 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
     if (clash) return refuse(res, 409, 'days-taken', 'The venue is taken on those days');
 
     if (replacesBookingId !== undefined) bookings.delete(replacesBookingId);
-    const booking: Booking = { bookingId: randomUUID(), venueId, eventId, firstDay, lastDay };
-    bookings.set(booking.bookingId, booking);
+    const booking: Booking = {
+      id: randomUUID(),
+      eventId,
+      promoterId,
+      venueId,
+      firstDay,
+      lastDay,
+      amount: (countDays(firstDay, lastDay) * Number(venue.pricePerDay)).toFixed(2),
+    };
+    bookings.set(booking.id, booking);
     res.status(201).json(booking);
   });
 
@@ -117,9 +173,12 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
   });
 
   router.delete('/bookings/:bookingId', (req, res) => {
-    if (!bookings.delete(String(req.params.bookingId))) {
-      return refuse(res, 404, 'not-found', 'No such booking');
+    const booking = bookings.get(String(req.params.bookingId));
+    if (!booking) return refuse(res, 404, 'not-found', 'No such booking');
+    if (booking.lastDay < today()) {
+      return refuse(res, 409, 'booking-ended', `Booking ${booking.id} has ended`);
     }
+    bookings.delete(booking.id);
     res.status(204).end();
   });
 
@@ -140,19 +199,19 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
     const message = {
       messageId: randomUUID(),
       type: 'BookingCancelled',
-      occuredAt: new Date().toISOString(),
+      occurredAt: new Date().toISOString(),
       schemaVersion: 1,
       payload: {
-        bookingId: booking.bookingId,
+        bookingId: booking.id,
         eventId: booking.eventId,
-        promoterId: parsed.data.promoterId ?? '00000000-0000-4000-8000-000000000000',
+        promoterId: parsed.data.promoterId ?? booking.promoterId,
         venueId: booking.venueId,
-        cancelledBy: 'places',
-        reason: parsed.data.reason ?? 'VENUE_MANAGER_CANCELLED',
+        cancelledBy: 'venue-manager',
+        ...(parsed.data.reason === undefined ? {} : { reason: parsed.data.reason }),
       },
     };
     await cancellations.publish(message);
-    bookings.delete(booking.bookingId);
+    bookings.delete(booking.id);
     res.status(202).json(message);
   });
 

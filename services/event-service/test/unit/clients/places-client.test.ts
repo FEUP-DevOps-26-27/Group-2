@@ -9,7 +9,14 @@ const days = BookingDays.between(
   new Date('2027-03-01T20:00:00Z'),
   new Date('2027-03-02T10:00:00Z'),
 );
-const venueBody = { venueId: 'v1', name: 'Coliseu', city: 'Porto', capacity: 100 };
+const venueBody = {
+  id: 'v1',
+  name: 'Coliseu',
+  address: { street: 'Rua 1', postalCode: '4000-001', city: 'Porto' },
+  capacity: 100,
+  pricePerDay: '800.00',
+  listed: true,
+};
 
 function setup() {
   const transport = new FakeTransport();
@@ -43,7 +50,7 @@ describe('HttpPlacesClient', () => {
       status: 200,
       body: [
         { ...venueBody, rating: 4.5 },
-        { ...venueBody, venueId: 'v2' },
+        { ...venueBody, id: 'v2' },
       ],
     });
     const offers = await client.searchVenues({ days, minCapacity: 50, city: 'Porto' });
@@ -71,15 +78,22 @@ describe('HttpPlacesClient', () => {
 
   it('book: POST /bookings -> bookingId', async () => {
     const { transport, client } = setup();
-    transport.respond({ status: 201, body: { bookingId: 'b1', other: true } });
-    const id = await client.book({ eventId: 'e1', venueId: 'v1', days, replacesBookingId: 'b0' });
+    transport.respond({ status: 201, body: { id: 'b1', other: true } });
+    const id = await client.book({
+      eventId: 'e1',
+      promoterId: 'u1',
+      venueId: 'v1',
+      days,
+      replacesBookingId: 'b0',
+    });
     expect(id).toBe('b1');
     expect(transport.requests[0]).toEqual({
       method: 'POST',
       path: '/bookings',
       body: {
-        venueId: 'v1',
         eventId: 'e1',
+        promoterId: 'u1',
+        venueId: 'v1',
         firstDay: '2027-03-01',
         lastDay: '2027-03-02',
         replacesBookingId: 'b0',
@@ -89,8 +103,8 @@ describe('HttpPlacesClient', () => {
 
   it('book: no replacesBookingId key when undefined', async () => {
     const { transport, client } = setup();
-    transport.respond({ status: 201, body: { bookingId: 'b1' } });
-    await client.book({ eventId: 'e1', venueId: 'v1', days });
+    transport.respond({ status: 201, body: { id: 'b1' } });
+    await client.book({ eventId: 'e1', promoterId: 'u1', venueId: 'v1', days });
     expect(transport.requests[0]?.body).not.toHaveProperty('replacesBookingId');
   });
 
@@ -99,12 +113,14 @@ describe('HttpPlacesClient', () => {
     transport.respond({
       status: 409,
       body: {
-        type: 'https://places.example/problems/days-taken',
+        type: '/problems/days-taken',
         title: 'Conflict',
         detail: 'Days taken',
       },
     });
-    const err = await client.book({ eventId: 'e1', venueId: 'v1', days }).catch((e: unknown) => e);
+    const err = await client
+      .book({ eventId: 'e1', promoterId: 'u1', venueId: 'v1', days })
+      .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PlacesRefusedError);
     expect(err).toMatchObject({ kind: 'conflict', code: 'days-taken', message: 'Days taken' });
   });
@@ -115,7 +131,9 @@ describe('HttpPlacesClient', () => {
       status: 422,
       body: { type: 'urn:places:unknown-venue', title: 'Unknown' },
     });
-    await expect(client.book({ eventId: 'e1', venueId: 'v1', days })).rejects.toMatchObject({
+    await expect(
+      client.book({ eventId: 'e1', promoterId: 'u1', venueId: 'v1', days }),
+    ).rejects.toMatchObject({
       kind: 'unprocessable',
       code: 'unknown-venue',
       message: 'Unknown',
@@ -125,7 +143,9 @@ describe('HttpPlacesClient', () => {
   it('book: 409 without a usable body -> booking-refused', async () => {
     const { transport, client } = setup();
     transport.respond({ status: 409, body: null });
-    await expect(client.book({ eventId: 'e1', venueId: 'v1', days })).rejects.toMatchObject({
+    await expect(
+      client.book({ eventId: 'e1', promoterId: 'u1', venueId: 'v1', days }),
+    ).rejects.toMatchObject({
       kind: 'conflict',
       code: 'booking-refused',
     });
@@ -134,7 +154,9 @@ describe('HttpPlacesClient', () => {
   it('book: problem type about:blank -> booking-refused', async () => {
     const { transport, client } = setup();
     transport.respond({ status: 409, body: { type: 'about:blank', title: 'Conflict' } });
-    await expect(client.book({ eventId: 'e1', venueId: 'v1', days })).rejects.toMatchObject({
+    await expect(
+      client.book({ eventId: 'e1', promoterId: 'u1', venueId: 'v1', days }),
+    ).rejects.toMatchObject({
       kind: 'conflict',
       code: 'booking-refused',
       message: 'Conflict',
@@ -154,10 +176,27 @@ describe('HttpPlacesClient', () => {
     expect(transport.requests[0]).toEqual({ method: 'DELETE', path: '/bookings/b%2F1' });
   });
 
+  it('cancelBooking: 409 booking-ended is success, any other 409 is not', async () => {
+    const { transport, client } = setup();
+    transport.respond(
+      { status: 409, body: { type: '/problems/booking-ended', title: 'Booking ended' } },
+      { status: 409, body: { type: '/problems/days-taken', title: 'Conflict' } },
+    );
+    await client.cancelBooking('b1');
+    await expect(client.cancelBooking('b1')).rejects.toBeInstanceOf(DependencyUnavailableError);
+  });
+
+  it('searchVenues: a venue without a rating offers null', async () => {
+    const { transport, client } = setup();
+    transport.respond({ status: 200, body: [venueBody] });
+    const [offer] = await client.searchVenues({ days, minCapacity: 1 });
+    expect(offer?.rating).toBeNull();
+  });
+
   it('findCurrentBooking: first item, or null when empty', async () => {
     const { transport, client } = setup();
     transport.respond(
-      { status: 200, body: [{ bookingId: 'b1', venueId: 'v1', x: 1 }] },
+      { status: 200, body: [{ id: 'b1', venueId: 'v1', x: 1 }] },
       { status: 200, body: [] },
     );
     expect(await client.findCurrentBooking('e1')).toEqual({ bookingId: 'b1', venueId: 'v1' });
@@ -173,7 +212,7 @@ describe('HttpPlacesClient', () => {
     const { transport, client } = setup();
     transport.respond({
       status: 200,
-      body: { venueId: 'v1', name: 'X', city: 'Porto', capacity: '100' },
+      body: { ...venueBody, capacity: '100' },
     });
     const err = await client.getVenue('v1').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DependencyUnavailableError);
@@ -183,9 +222,9 @@ describe('HttpPlacesClient', () => {
   it('unexpected status -> DependencyUnavailableError', async () => {
     const { transport, client } = setup();
     transport.respond({ status: 400, body: null });
-    await expect(client.book({ eventId: 'e1', venueId: 'v1', days })).rejects.toBeInstanceOf(
-      DependencyUnavailableError,
-    );
+    await expect(
+      client.book({ eventId: 'e1', promoterId: 'u1', venueId: 'v1', days }),
+    ).rejects.toBeInstanceOf(DependencyUnavailableError);
   });
 
   it('transport error is propagated unchanged', async () => {

@@ -31,7 +31,7 @@ export class IntegrationEventMapper {
     const header = {
       messageId: this.newId(),
       type: event.type,
-      occuredAt: occurredAt.toISOString(),
+      occurredAt: occurredAt.toISOString(),
       schemaVersion: SCHEMA_VERSION,
     };
     return {
@@ -95,7 +95,7 @@ export class IntegrationEventMapper {
       case 'EventCompleted':
         return eventCompletedMessageSchema.parse({
           ...header,
-          payload: { eventId: e.eventId, completedAt: iso(e.completedAt) },
+          payload: { eventId: e.eventId, placeId: e.placeId, completedAt: iso(e.completedAt) },
         });
       default: {
         const unreachable: never = e;

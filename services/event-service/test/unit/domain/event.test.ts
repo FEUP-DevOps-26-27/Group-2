@@ -100,7 +100,7 @@ describe('create (createEvent)', () => {
 });
 
 describe('ownership and visibility', () => {
-  it('checks the owner against X-User-Id', () => {
+  it('checks the owner against the user id', () => {
     const e = draft();
     expect(e.isOwnedBy(PROMOTER)).toBe(true);
     expect(e.isOwnedBy(undefined)).toBe(false);
@@ -112,6 +112,21 @@ describe('ownership and visibility', () => {
     expect(draft().isVisibleTo(PROMOTER)).toBe(true);
     expect(draft().isVisibleTo(OTHER_USER)).toBe(false);
     expect(published().isVisibleTo(undefined)).toBe(true);
+  });
+});
+
+describe('requestPlaces', () => {
+  it('is only allowed for a DRAFT', () => {
+    expect(() => draft().assertCanRequestPlaces()).not.toThrow();
+    expect(() => published().assertCanRequestPlaces()).toThrow(InvalidEventStateError);
+  });
+
+  it('offers venues that hold at least maxTickets', () => {
+    const e = draft();
+    const venue = (capacity: number) => Venue.of({ placeId: 'v', name: 'n', city: 'c', capacity });
+    expect(e.minVenueCapacity).toBe(100);
+    expect(e.canBeHeldAt(venue(100))).toBe(true);
+    expect(e.canBeHeldAt(venue(99))).toBe(false);
   });
 });
 
@@ -380,7 +395,11 @@ describe('complete (Event Ends job)', () => {
     expect(e.status).toBe('COMPLETED');
     const [completed] = e.pullDomainEvents();
     expect(completed).toBeInstanceOf(EventCompleted);
-    expect(completed).toMatchObject({ eventId: 'event-1', completedAt: AFTER_END });
+    expect(completed).toMatchObject({
+      eventId: 'event-1',
+      placeId: 'venue-1',
+      completedAt: AFTER_END,
+    });
   });
 
   it('refuses before the end', () => {

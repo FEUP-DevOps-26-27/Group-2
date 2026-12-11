@@ -28,6 +28,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run openapi:check
       - run: npm run test:coverage
       - name: Upload coverage
         if: always()
@@ -60,6 +61,19 @@ jobs:
           }
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
           '
+
+  # Secret scan over the full git history (every commit, not only this diff). Blocking.
+  # The official image, pinned; gitleaks-action needs a licence key on organisation repos.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --redact --verbose --exit-code 1
 
   # Every services/* folder (and mocks/) with a Dockerfile is built automatically.
   discover:

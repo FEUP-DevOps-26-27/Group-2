@@ -4,48 +4,57 @@ import { describe, expect, it } from 'vitest';
 import { createMockApp } from '../src/app.js';
 
 describe('tickets mock', () => {
-  it('defaults ticketsSold to 0', async () => {
+  it('answers 404 for an event with no sales record, like Group 3', async () => {
     const eventId = randomUUID();
-    const res = await request(createMockApp()).get(`/tickets/events/${eventId}/tickets-sold`);
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ eventId, ticketsSold: 0 });
+    const res = await request(createMockApp()).get(`/tickets/ticketing/events/${eventId}/sales`);
+    expect(res.status).toBe(404);
   });
 
   it('returns the value set through the PUT', async () => {
     const app = createMockApp();
     const eventId = randomUUID();
     const put = await request(app)
-      .put(`/tickets/__mock/tickets-sold/${eventId}`)
-      .send({ ticketsSold: 42 });
+      .put(`/tickets/__mock/tickets-taken/${eventId}`)
+      .send({ taken: 42 });
     expect(put.status).toBe(200);
-    const res = await request(app).get(`/tickets/events/${eventId}/tickets-sold`);
-    expect(res.body).toEqual({ eventId, ticketsSold: 42 });
+    const res = await request(app).get(`/tickets/ticketing/events/${eventId}/sales`);
+    expect(res.body).toEqual({ eventId, maxTickets: null, taken: 42, ticketTypes: [] });
   });
 
-  it('rejects an invalid ticketsSold', async () => {
+  it('rejects an invalid taken', async () => {
     const res = await request(createMockApp())
-      .put(`/tickets/__mock/tickets-sold/${randomUUID()}`)
-      .send({ ticketsSold: -1 });
+      .put(`/tickets/__mock/tickets-taken/${randomUUID()}`)
+      .send({ taken: -1 });
     expect(res.status).toBe(400);
   });
 });
 
 describe('reviews mock', () => {
-  it('returns the rating without reviews', async () => {
-    const res = await request(createMockApp()).get(`/reviews/events/${randomUUID()}/rating`);
+  it('returns the event rating', async () => {
+    const eventId = randomUUID();
+    const res = await request(createMockApp()).get(`/reviews/api/v1/ratings/events/${eventId}`);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ averageRating: 4.2, reviewCount: 2 });
+    expect(res.body).toMatchObject({ eventId, average: 4.2, count: 2 });
+    expect(res.body.distribution).toEqual(expect.objectContaining({ '5': expect.any(Number) }));
+    expect(res.body.stampedAt).toEqual(expect.any(String));
   });
 
-  it('includes two reviews when asked', async () => {
+  it('lists two reviews of the event', async () => {
+    const eventId = randomUUID();
     const res = await request(createMockApp()).get(
-      `/reviews/events/${randomUUID()}/rating?includeReviews=true`,
+      `/reviews/api/v1/reviews?eventId=${eventId}&target=EVENT`,
     );
-    expect(res.body.averageRating).toBe(4.2);
-    expect(res.body.reviewCount).toBe(2);
-    expect(res.body.reviews).toHaveLength(2);
-    expect(res.body.reviews[0]).toEqual(
-      expect.objectContaining({ reviewId: expect.any(String), rating: expect.any(Number) }),
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(2);
+    expect(res.body[0]).toEqual(
+      expect.objectContaining({
+        reviewId: expect.any(String),
+        eventId,
+        target: 'EVENT',
+        venueId: null,
+        rating: expect.any(Number),
+      }),
     );
+    expect(res.body[1].content).toBeNull();
   });
 });

@@ -53,6 +53,7 @@ const days = BookingDays.between(
 );
 const firstBooking: BookingRequest = {
   eventId: 'e1',
+  promoterId: 'u1',
   venueId: 'v1',
   days,
   currentReservationId: null,
@@ -75,7 +76,7 @@ describe('BookingFlow', () => {
 
     await expect(flow.bookAndSave(firstBooking, save)).resolves.toBe('saved');
 
-    expect(places.bookCalls).toEqual([{ eventId: 'e1', venueId: 'v1', days }]);
+    expect(places.bookCalls).toEqual([{ eventId: 'e1', promoterId: 'u1', venueId: 'v1', days }]);
     expect(places.bookCalls[0]?.replacesBookingId).toBeUndefined();
     expect(save).toHaveBeenCalledWith('b-new');
     expect(places.cancelCalls).toEqual([]);

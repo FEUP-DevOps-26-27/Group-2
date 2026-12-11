@@ -18,8 +18,7 @@ Design and rationale: [docs/2026-11-28-codebase-organization-design.md](docs/202
 ├─ mocks/                  fake Group 1, 3 and 5 APIs (placeholder, see its README)
 ├─ docs/                   design doc and spec
 ├─ .github/                CI workflow, issue and PR templates
-├─ docker-compose.yml      both services, two Postgres instances, broker
-├─ docker-compose.observability.yml  opt-in Prometheus, Tempo, Loki, Alloy, Grafana (see observability/)
+├─ docker-compose.yml      the whole subsystem: both services, two Postgres, broker, mocks, Prometheus/Tempo/Loki/Alloy/Grafana
 ├─ vitest.shared.ts        shared test and coverage config (threshold lives here)
 └─ tsconfig.base.json, eslint.config.mjs, .prettierrc.json
 ```
@@ -41,7 +40,7 @@ docker compose up --build
 npm run dev -w services/event-service
 ```
 
-Observability (metrics, traces, logs in Grafana) is opt-in: `docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build`, see [observability/README.md](observability/README.md).
+The same command starts the observability stack (metrics, traces, logs in Grafana on http://localhost:3000), see [observability/README.md](observability/README.md). `docker compose down` keeps the data (named volumes); `down -v` deletes it.
 
 Dockerfiles are built with the repo root as context: `docker build -f services/<name>/Dockerfile .`.
 
@@ -56,7 +55,7 @@ Run from the root (each runs in every workspace that defines it) or per workspac
 | `npm run lint`          | ESLint (boundary rules are warnings)       |
 | `npm run typecheck`     | `tsc --noEmit` everywhere                  |
 | `npm test`              | Unit/integration tests                     |
-| `npm run test:coverage` | Tests with coverage and the 70% thresholds |
+| `npm run test:coverage` | Tests with coverage and the 50% thresholds |
 | `npm run format`        | Prettier write                             |
 | `npm run format:check`  | Prettier check                             |
 
@@ -64,11 +63,13 @@ Run from the root (each runs in every workspace that defines it) or per workspac
 
 GitHub Actions, see `.github/workflows/`.
 
-**Blocks a merge:** Prettier formatting, typecheck, build, tests with at least 70% coverage (lines, branches, functions, statements), Docker image builds.
+**Blocks a merge:** Prettier formatting, typecheck, build, tests with at least 50% coverage (lines, branches, functions, statements), the gitleaks scan of the full history, Docker image builds.
 
 **Warns only:** ESLint architectural boundary rules.
 
-CD (publishing images, deploying) is not set up yet; it will be added once the course states the deployment target (open question Q8).
+Secret scan, same as CI, over the whole history: `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v` (on Git Bash for Windows, prefix `MSYS_NO_PATHCONV=1` and use `$(pwd -W)`).
+
+CD (publishing images, deploying) is not set up yet; it is tracked in #37.
 
 ## Issues
 

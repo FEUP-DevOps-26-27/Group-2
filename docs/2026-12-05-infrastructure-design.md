@@ -192,7 +192,7 @@ On top of C, who writes the repositories was a separate question:
   - **Observability 4: Log aggregation.** pino JSON logs, which carry `trace_id`/`span_id`, are collected from the containers by **Grafana Alloy** into **Loki**.
   - **Grafana** for the event service only, with datasources and one dashboard provisioned from files. Logs link to traces and traces to logs.
   - **node-exporter was rejected.** It measures the host, which under Docker Desktop is the WSL VM, not the service; process metrics come from `prom-client`. cAdvisor is not included.
-  - The stack runs from a separate file, `docker-compose.observability.yml`, layered on top of `docker-compose.yml`, so a normal `docker compose up` is unchanged. The only new env vars are `OTEL_EXPORTER_OTLP_ENDPOINT` (tracing is off when it is unset) and `OTEL_SERVICE_NAME` (optional, names the service in the traces).
+  - The stack runs in `docker-compose.yml` with the services, so one `docker compose up` starts it (it first lived in a separate overlay file, merged on 2026-12-11, see ADR 0009). The only new env vars are `OTEL_EXPORTER_OTLP_ENDPOINT` (tracing is off when it is unset) and `OTEL_SERVICE_NAME` (optional, names the service in the traces).
   - OpenAPI is split into its own plan.
 
 ## 10. Left to the builder

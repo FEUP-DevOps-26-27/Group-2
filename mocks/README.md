@@ -1,6 +1,6 @@
 # mocks
 
-One Express process that fakes Groups 5 (Places), 3 (Tickets) and 1 (Reviews) for local development, Compose and
+One Express process that fakes Groups 5 (Places), 3 (Tickets), 1 (Reviews) and 4 (Users tokens) for local development, Compose and
 tests. Never deployed. State is in memory and resets on restart. The wire shapes are the other side of the
 clients in `services/event-service/src/adapters/clients/`.
 
@@ -26,8 +26,13 @@ REVIEWS_API_URL=http://localhost:4000/reviews
 | Group              | Endpoints                                                                                                                                 |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Places `/places`   | `GET /venues?city=&minCapacity=` (dates ignored), `GET /venues/{id}`, `POST /bookings`, `DELETE /bookings/{id}`, `GET /bookings?eventId=` |
-| Tickets `/tickets` | `GET /events/{eventId}/tickets-sold` (0 by default), `PUT /__mock/tickets-sold/{eventId}` with `{ "ticketsSold": 10 }`                    |
-| Reviews `/reviews` | `GET /events/{eventId}/rating?includeReviews=true` (always 4.2 from 2 reviews)                                                            |
+| Tickets `/tickets` | `GET /ticketing/events/{eventId}/sales` (`taken` is 0 by default), `PUT /__mock/tickets-taken/{eventId}` with `{ "taken": 10 }`           |
+| Users `/users`     | `GET /.well-known/jwks.json`, `POST /token` with `{ "sub"?: uuid, "roles": ["promoter"] }` (see below)                                    |
+| Reviews `/reviews` | `GET /api/v1/ratings/events/{eventId}` (always 4.2 from 2 reviews), `GET /api/v1/reviews?eventId=&target=EVENT` (the 2 reviews)           |
+
+The shapes are those of the other groups' published APIs: Places venues are full `Venue` objects (the unrated one has no
+`rating`), bookings carry `id` and `amount` (days x `pricePerDay`), and `POST /bookings` requires `promoterId`. The
+Tickets shape is provisional (Group 3 has no OpenAPI yet).
 
 Seeded venues:
 
@@ -37,12 +42,28 @@ Seeded venues:
 | `22222222-2222-4222-8222-222222222222` | Lisbon | 2000     |
 | `33333333-3333-4333-8333-333333333333` | Porto  | 50       |
 
-Booking refusals are `application/problem+json` with type `https://places.mock/problems/<code>`: 409
-`event-already-booked`, 409 `days-taken`, 422 `unknown-venue`, 422 `unknown-booking`.
+Refusals are `application/problem+json` with type `/problems/<code>`: 409 `event-already-booked`, 409 `days-taken`,
+422 `unknown-venue`, 422 `unknown-booking`, 400 `invalid-body` (for example no `promoterId`). `DELETE /bookings/{id}`
+answers 204, 404 for an unknown booking and 409 `booking-ended` when the booking's `lastDay` is before today.
+
+## Tokens (stand-in for Group 4's Users)
+
+The event service verifies the JWT of Users, so locally the mocks play the issuer: `GET /users/.well-known/jwks.json`
+publishes the public key and `POST /users/token` signs a token with `{ "sub": "<uuid, random by default>", "roles": [...] }`
+(each role one of `client`, `promoter`, `venue-manager`, `admin`). The answer has the shape of Users' login:
+`{ "access_token", "token_type": "Bearer", "expires_in": 3600 }`.
+
+```bash
+curl -X POST localhost:4000/users/token -H 'content-type: application/json' -d '{"roles":["client","promoter"]}'
+```
+
+The issuer (`iss`) is `MOCK_JWT_ISSUER`, default `http://mocks:4000/users`: set the event service's `JWT_ISSUER` to the same
+value (Compose does). The key pair is generated when the process starts, so tokens stop verifying after a restart of the
+container. Anyone can ask for any role: this exists for local runs and demos only.
 
 ## Cancel a booking (end-to-end demo)
 
-Dev-only: `POST /places/__mock/bookings/{bookingId}/cancel` with an optional `{ "promoterId": "...", "reason": "..." }`
+Dev-only: `POST /places/__mock/bookings/{bookingId}/cancel` with an optional `{ "promoterId": "...", "reason": "..." }` (the booking's own `promoterId` by default)
 removes the booking and publishes a real `BookingCancelled` message on the `places` exchange (routing key
 `BookingCancelled`), so the event service's consumer cancels the event. It needs `BROKER_URL` (for example
 `amqp://guest:guest@rabbitmq:5672`); without it the endpoint answers 503 `broker-not-configured` and keeps the booking.
@@ -53,8 +74,8 @@ booking and watch it happen:
 
 ```bash
 # 1. Book a venue for an event through the event service (see its README), or directly in the mock:
-curl -X POST localhost:4000/places/bookings -H 'content-type: application/json'   -d '{"venueId":"11111111-1111-4111-8111-111111111111","eventId":"<eventId>","firstDay":"2027-01-10","lastDay":"2027-01-10"}'
-# -> {"bookingId":"<bookingId>", ...}
+curl -X POST localhost:4000/places/bookings -H 'content-type: application/json'   -d '{"eventId":"<eventId>","promoterId":"<promoterId>","venueId":"11111111-1111-4111-8111-111111111111","firstDay":"2027-01-10","lastDay":"2027-01-10"}'
+# -> {"id":"<bookingId>", ...}
 
 # 2. Group 5 cancels that booking:
 curl -X POST localhost:4000/places/__mock/bookings/<bookingId>/cancel   -H 'content-type: application/json' -d '{"reason":"venue closed"}'

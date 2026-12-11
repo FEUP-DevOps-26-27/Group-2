@@ -14,7 +14,7 @@ import {
 const header = (type: string) => ({
   messageId: '3f2b8c1e-5d4a-4b6e-9a1c-7e2d9f0a1b2c',
   type,
-  occuredAt: '2026-12-05T10:00:00Z',
+  occurredAt: '2026-12-05T10:00:00Z',
   schemaVersion: 1,
 });
 const t1 = '2027-01-10T20:00:00Z';
@@ -74,7 +74,7 @@ const cases = [
   {
     name: 'EventCompleted',
     schema: eventCompletedMessageSchema,
-    payload: { eventId: 'e1', completedAt: t2 },
+    payload: { eventId: 'e1', placeId: 'p1', completedAt: t2 },
     required: 'completedAt',
   },
   {
@@ -105,6 +105,22 @@ describe.each(cases)('$name message', ({ name, schema, payload, required }) => {
   it('rejects a missing payload field', () => {
     const { [required]: _dropped, ...rest } = payload as Record<string, unknown>;
     expect(schema.safeParse({ ...header(name), payload: rest }).success).toBe(false);
+  });
+});
+
+describe('BookingCancelled without a reason', () => {
+  it('parses when reason is left out', () => {
+    const msg = {
+      ...header('BookingCancelled'),
+      payload: {
+        bookingId: 'b1',
+        eventId: 'e1',
+        promoterId: 'u1',
+        venueId: 'v1',
+        cancelledBy: 'venue-manager',
+      },
+    };
+    expect(bookingCancelledMessageSchema.parse(msg)).toEqual(msg);
   });
 });
 

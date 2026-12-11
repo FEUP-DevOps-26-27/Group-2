@@ -9,7 +9,7 @@ import {
 
 /** Expected table (spec §1.2, Figure 1). */
 const allowed: Record<EventStatus, EventOperation[]> = {
-  DRAFT: ['update', 'delete', 'bookPlace', 'publish'],
+  DRAFT: ['update', 'delete', 'requestPlaces', 'bookPlace', 'publish'],
   PUBLISHED: ['update', 'postpone', 'cancel', 'complete'],
   COMPLETED: [],
   CANCELLED: [],
@@ -18,6 +18,7 @@ const allowed: Record<EventStatus, EventOperation[]> = {
 const operations: EventOperation[] = [
   'update',
   'delete',
+  'requestPlaces',
   'bookPlace',
   'publish',
   'postpone',

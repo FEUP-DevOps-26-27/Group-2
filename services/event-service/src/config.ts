@@ -3,6 +3,8 @@ import { z } from 'zod';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(0).max(65535).default(3002),
+  // Second listener, never published to the internet: the services call it with X-Service-Name.
+  INTERNAL_PORT: z.coerce.number().int().min(0).max(65535).default(3003),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   DATABASE_URL: z.string().min(1),
@@ -12,6 +14,10 @@ const envSchema = z.object({
   PLACES_API_URL: z.url(),
   TICKETS_API_URL: z.url(),
   REVIEWS_API_URL: z.url(),
+
+  // Issuer (`iss`) of the user tokens: Group 4's API Gateway URL. Its keys are read from
+  // `${JWT_ISSUER}/.well-known/jwks.json`.
+  JWT_ISSUER: z.url(),
 
   // Tracing is off unless the OTLP endpoint is set (an empty value counts as unset).
   OTEL_EXPORTER_OTLP_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),

@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "build:packages": "npm run build -w @group2/contracts -w @group2/mocks",
+    "build:packages": "npm run build -w @group2/contracts -w @group2/auth -w @group2/mocks",
     "pretypecheck": "npm run build:packages",
     "pretest": "npm run build:packages",
     "pretest:coverage": "npm run build:packages",
@@ -23,7 +23,9 @@
     "test": "npm run test --workspaces --if-present",
     "test:coverage": "npm run test:coverage --workspaces --if-present",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "openapi": "npm run openapi --workspaces --if-present",
+    "openapi:check": "npm run openapi:check --workspaces --if-present"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.0",

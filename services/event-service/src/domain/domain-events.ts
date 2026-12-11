@@ -93,10 +93,12 @@ export class EventCancelled extends DomainEvent {
 
 export class EventCompleted extends DomainEvent {
   readonly type = 'EventCompleted';
+  readonly placeId: string;
   readonly completedAt: Date;
 
   constructor(p: Omit<EventCompleted, 'type'>) {
     super(p.eventId);
+    this.placeId = p.placeId;
     this.completedAt = p.completedAt;
   }
 }

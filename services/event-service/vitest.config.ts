@@ -10,5 +10,12 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    // Type tests (`*.test-d.ts`, expectTypeOf): `npm test` fails when route handler types regress.
+    // Their tsconfig adds them to `src` (the build tsconfig compiles `src` only).
+    typecheck: {
+      enabled: true,
+      include: ['test/**/*.test-d.ts'],
+      tsconfig: './tsconfig.type-tests.json',
+    },
   },
 });

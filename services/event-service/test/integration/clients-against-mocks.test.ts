@@ -13,6 +13,7 @@ import { createLogger } from '../../src/shared/logger.js';
 // The real clients against the real mocks app over HTTP. No database.
 const PORTO_500 = '11111111-1111-4111-8111-111111111111';
 const LISBON_2000 = '22222222-2222-4222-8222-222222222222';
+const PROMOTER = 'c0ffee00-0000-4000-8000-000000000001';
 const logger = createLogger({ level: 'silent', nodeEnv: 'test' });
 
 describe('clients against the mocks app', () => {
@@ -60,13 +61,15 @@ describe('clients against the mocks app', () => {
   it('book, rebook and findCurrentBooking', async () => {
     const places = new HttpPlacesClient(transport('places', '/places', 2_000));
     const first = await places.book({
-      venueId: PORTO_500,
       eventId: 'ev-1',
+      promoterId: PROMOTER,
+      venueId: PORTO_500,
       days: day('2027-01-10'),
     });
     const second = await places.book({
-      venueId: LISBON_2000,
       eventId: 'ev-1',
+      promoterId: PROMOTER,
+      venueId: LISBON_2000,
       days: day('2027-01-10'),
       replacesBookingId: first,
     });
@@ -79,26 +82,38 @@ describe('clients against the mocks app', () => {
 
   it('a second event on the same days is refused with days-taken', async () => {
     const places = new HttpPlacesClient(transport('places', '/places', 2_000));
-    await places.book({ venueId: PORTO_500, eventId: 'ev-a', days: day('2027-03-01') });
+    await places.book({
+      eventId: 'ev-a',
+      promoterId: PROMOTER,
+      venueId: PORTO_500,
+      days: day('2027-03-01'),
+    });
     const err = await places
-      .book({ venueId: PORTO_500, eventId: 'ev-b', days: day('2027-03-01') })
+      .book({
+        eventId: 'ev-b',
+        promoterId: PROMOTER,
+        venueId: PORTO_500,
+        days: day('2027-03-01'),
+      })
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PlacesRefusedError);
     expect((err as PlacesRefusedError).code).toBe('days-taken');
   });
 
   it('tickets and reviews round trips', async () => {
-    await fetch(`${origin}/tickets/__mock/tickets-sold/ev-t`, {
+    await fetch(`${origin}/tickets/__mock/tickets-taken/ev-t`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ticketsSold: 7 }),
+      body: JSON.stringify({ taken: 7 }),
     });
     const tickets = new HttpTicketsClient(transport('tickets', '/tickets', 2_000));
-    expect(await tickets.ticketsSold('ev-t')).toBe(7);
+    expect(await tickets.ticketsTaken('ev-t')).toBe(7);
+    expect(await tickets.ticketsTaken('ev-without-sales')).toBe(0);
 
     const reviews = new HttpReviewsClient(transport('reviews', '/reviews', 2_000));
     const rating = await reviews.getEventRating('ev-t', true);
     expect(rating.averageRating).toBe(4.2);
+    expect(rating.reviews).toHaveLength(2);
   });
 
   it('opens the breaker while Places fails, then rejects with DependencyUnavailableError', async () => {

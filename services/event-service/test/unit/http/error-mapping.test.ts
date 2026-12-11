@@ -1,7 +1,6 @@
 import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../../src/adapters/http/app.js';
 import {
   ConcurrencyConflictError,
   DependencyUnavailableError,
@@ -14,6 +13,7 @@ import {
   NotEventOwnerError,
 } from '../../../src/domain/errors.js';
 import { Prisma } from '../../../src/generated/prisma/client.js';
+import { appWith, rawRoute } from '../../support/raw-routes.js';
 
 const errors: Record<string, Error> = {
   validation: new InvalidEventDataError('max-tickets', 'maxTickets must be positive'),
@@ -34,14 +34,12 @@ const errors: Record<string, Error> = {
   }),
 };
 
-const app = createApp({
-  logger: pino({ level: 'silent' }),
-  registerRoutes: (a) => {
-    a.get('/err/:kind', (req) => {
-      throw errors[req.params.kind]!;
-    });
-  },
-});
+const app = appWith(
+  { logger: pino({ level: 'silent' }) },
+  rawRoute('get', '/err/:kind', (req) => {
+    throw errors[req.params['kind'] as string]!;
+  }),
+);
 
 describe('error mapping', () => {
   it.each([

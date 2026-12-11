@@ -10,7 +10,10 @@ const PORTO_500 = '11111111-1111-4111-8111-111111111111';
 const LISBON_2000 = '22222222-2222-4222-8222-222222222222';
 const PORTO_50 = '33333333-3333-4333-8333-333333333333';
 
+const PROMOTER = 'c0ffee00-0000-4000-8000-000000000001';
+
 const booking = (over: Record<string, unknown> = {}) => ({
+  promoterId: PROMOTER,
   venueId: PORTO_500,
   eventId: randomUUID(),
   firstDay: '2027-03-01',
@@ -27,7 +30,14 @@ describe('places mock', () => {
   it('serves a seeded venue', async () => {
     const res = await request(app).get(`/places/venues/${PORTO_500}`);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ venueId: PORTO_500, city: 'Porto', capacity: 500 });
+    expect(res.body).toMatchObject({
+      id: PORTO_500,
+      address: { city: 'Porto' },
+      capacity: 500,
+      pricePerDay: '800.00',
+      listed: true,
+      rating: 4.5,
+    });
   });
 
   it('answers 404 problem for an unknown venue', async () => {
@@ -38,15 +48,20 @@ describe('places mock', () => {
 
   it('searches by city (case-insensitive) and minCapacity', async () => {
     const porto = await request(app).get('/places/venues?city=porto');
-    expect(porto.body.map((v: { venueId: string }) => v.venueId).sort()).toEqual(
+    expect(porto.body.map((v: { id: string }) => v.id).sort()).toEqual(
       [PORTO_500, PORTO_50].sort(),
     );
     const big = await request(app).get('/places/venues?city=Porto&minCapacity=100');
-    expect(big.body.map((v: { venueId: string }) => v.venueId)).toEqual([PORTO_500]);
+    expect(big.body.map((v: { id: string }) => v.id)).toEqual([PORTO_500]);
     const all = await request(app).get('/places/venues?minCapacity=1000');
-    expect(all.body.map((v: { venueId: string }) => v.venueId)).toEqual([LISBON_2000]);
+    expect(all.body.map((v: { id: string }) => v.id)).toEqual([LISBON_2000]);
     const everything = await request(app).get('/places/venues');
     expect(everything.body).toHaveLength(3);
+  });
+
+  it('omits rating for an unrated venue', async () => {
+    const res = await request(app).get(`/places/venues/${PORTO_50}`);
+    expect(res.body).not.toHaveProperty('rating');
   });
 
   it('creates a first booking', async () => {
@@ -54,7 +69,9 @@ describe('places mock', () => {
     const res = await request(app).post('/places/bookings').send(body);
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject(body);
-    expect(res.body.bookingId).toEqual(expect.any(String));
+    expect(res.body.id).toEqual(expect.any(String));
+    expect(res.body.amount).toBe('2400.00');
+    expect(res.body).not.toHaveProperty('bookingId');
   });
 
   it('refuses a second booking of the same event without replacesBookingId', async () => {
@@ -74,7 +91,7 @@ describe('places mock', () => {
       .send(booking({ firstDay: '2027-03-03', lastDay: '2027-03-05' }));
     expect(res.status).toBe(409);
     expect(res.body.type).toMatch(/\/days-taken$/);
-    expect(res.body.type).toBe('https://places.mock/problems/days-taken');
+    expect(res.body.type).toBe('/problems/days-taken');
     expect(res.headers['content-type']).toContain('application/problem+json');
   });
 
@@ -91,11 +108,11 @@ describe('places mock', () => {
     const first = await request(app).post('/places/bookings').send(body);
     const second = await request(app)
       .post('/places/bookings')
-      .send({ ...body, replacesBookingId: first.body.bookingId });
+      .send({ ...body, replacesBookingId: first.body.id });
     expect(second.status).toBe(201);
     const list = await request(app).get(`/places/bookings?eventId=${body.eventId}`);
     expect(list.body).toHaveLength(1);
-    expect(list.body[0].bookingId).toBe(second.body.bookingId);
+    expect(list.body[0].id).toBe(second.body.id);
   });
 
   it('answers 422 unknown-booking for an unknown replacesBookingId', async () => {
@@ -124,9 +141,27 @@ describe('places mock', () => {
 
   it('deletes a booking, then answers 404', async () => {
     const created = await request(app).post('/places/bookings').send(booking());
-    const url = `/places/bookings/${created.body.bookingId}`;
+    const url = `/places/bookings/${created.body.id}`;
     expect((await request(app).delete(url)).status).toBe(204);
     expect((await request(app).delete(url)).status).toBe(404);
+  });
+
+  it('answers 400 problem+json when promoterId is missing', async () => {
+    const { promoterId: _omitted, ...withoutPromoter } = booking();
+    const res = await request(app).post('/places/bookings').send(withoutPromoter);
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+  });
+
+  it('answers 409 booking-ended when deleting a booking whose last day has passed', async () => {
+    const created = await request(app)
+      .post('/places/bookings')
+      .send(booking({ firstDay: '2020-01-01', lastDay: '2020-01-02' }));
+    const res = await request(app).delete(`/places/bookings/${created.body.id}`);
+    expect(res.status).toBe(409);
+    expect(res.body.type).toBe('/problems/booking-ended');
+    const list = await request(app).get(`/places/bookings?eventId=${created.body.eventId}`);
+    expect(list.body).toHaveLength(1);
   });
 
   it('answers 400 for an invalid body', async () => {
@@ -161,19 +196,20 @@ describe('places mock: cancel booking (dev-only)', () => {
     const created = await request(app).post('/places/bookings').send(body);
 
     const res = await request(app)
-      .post(`/places/__mock/bookings/${created.body.bookingId}/cancel`)
+      .post(`/places/__mock/bookings/${created.body.id}/cancel`)
       .send({});
 
     expect(res.status).toBe(202);
     expect(messages).toHaveLength(1);
     const parsed = bookingCancelledMessageSchema.parse(messages[0]);
     expect(parsed.payload).toMatchObject({
-      bookingId: created.body.bookingId,
+      bookingId: created.body.id,
       eventId: body.eventId,
       venueId: body.venueId,
-      cancelledBy: 'places',
-      reason: 'VENUE_MANAGER_CANCELLED',
+      promoterId: PROMOTER,
+      cancelledBy: 'venue-manager',
     });
+    expect(parsed.payload).not.toHaveProperty('reason');
     expect(res.body).toEqual(messages[0]);
     const list = await request(app).get(`/places/bookings?eventId=${body.eventId}`);
     expect(list.body).toEqual([]);
@@ -185,7 +221,7 @@ describe('places mock: cancel booking (dev-only)', () => {
     const created = await request(app).post('/places/bookings').send(booking());
     const promoterId = randomUUID();
     await request(app)
-      .post(`/places/__mock/bookings/${created.body.bookingId}/cancel`)
+      .post(`/places/__mock/bookings/${created.body.id}/cancel`)
       .send({ promoterId, reason: 'FIRE' });
     expect(bookingCancelledMessageSchema.parse(messages[0]).payload).toMatchObject({
       promoterId,
@@ -206,7 +242,7 @@ describe('places mock: cancel booking (dev-only)', () => {
     const app = createMockApp();
     const body = booking();
     const created = await request(app).post('/places/bookings').send(body);
-    const res = await request(app).post(`/places/__mock/bookings/${created.body.bookingId}/cancel`);
+    const res = await request(app).post(`/places/__mock/bookings/${created.body.id}/cancel`);
     expect(res.status).toBe(503);
     expect(res.body.type).toMatch(/\/broker-not-configured$/);
     const list = await request(app).get(`/places/bookings?eventId=${body.eventId}`);

@@ -37,16 +37,73 @@ The Prisma client is generated into `src/generated/` (git-ignored) by `build`, `
 
 Docker (repo root as context): `docker build -f services/event-service/Dockerfile .`
 
+## Smoke walkthrough (requestPlaces and bookPlace)
+
+`scripts/smoke-booking.sh` drives the two endpoints by hand against a locally running API, the mocks and
+Postgres: list places, book, rebook, 403, Places `fail` (503, then the circuit breaker opening), recovery, and
+Places `slow` (503 after the 3 s client timeout). `createEvent` does not exist yet, so the script first inserts a
+DRAFT with `scripts/seed-draft.ts` (random future days, owner a fixed promoter UUID) and asks the mocks for tokens
+(`POST /users/token`): no token (401), a `client` token (403 `forbidden-role`), then the owner's `promoter` token.
+Needs `curl`; uses `jq` if present.
+
+From the repo root, in separate terminals (the broker is not needed by the API, only its env var):
+
+```
+# 1. Postgres. Compose does not publish event-db's port, so run one on the host (5440 here):
+docker run -d --name event-db-local -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=event -p 5440:5432 postgres:17-alpine
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5440/event
+npm run db:deploy -w @group2/event-service
+
+# 2. The mocks on the host (port 4000); MOCK_JWT_ISSUER is the `iss` of the tokens they sign
+MOCK_JWT_ISSUER=http://localhost:4000/users npm run dev -w @group2/mocks
+
+# 3. The API (port 3002, internal listener 3003); BROKER_URL and PROMOTER_SERVICE_URL only have to be valid URLs.
+#    JWT_ISSUER is the mocks' stand-in for Users, so the tokens they sign verify here.
+JWT_ISSUER=http://localhost:4000/users BROKER_URL=amqp://guest:guest@localhost:5672 PROMOTER_SERVICE_URL=http://localhost:3001 \
+PLACES_API_URL=http://localhost:4000/places TICKETS_API_URL=http://localhost:4000/tickets \
+REVIEWS_API_URL=http://localhost:4000/reviews npm run dev -w @group2/event-service
+
+# 4. The walkthrough (DATABASE_URL as above; API and MOCKS override the base URLs)
+bash services/event-service/scripts/smoke-booking.sh
+```
+
+The script resets the Places fault to `ok` when it ends. Stop the container with `docker rm -f event-db-local`.
+
 ## Environment
 
 | Var                                                                    | Default     | Notes                              |
 | ---------------------------------------------------------------------- | ----------- | ---------------------------------- |
 | NODE_ENV                                                               | development | development, test, production      |
-| PORT                                                                   | 3002        |                                    |
+| PORT                                                                   | 3002        | public listener                    |
+| INTERNAL_PORT                                                          | 3003        | internal listener (not published)  |
+| JWT_ISSUER                                                             | none        | required, issuer URL of the tokens |
 | LOG_LEVEL                                                              | info        | pino level                         |
 | DATABASE_URL                                                           | none        | required                           |
 | BROKER_URL                                                             | none        | required (AMQP URL of RabbitMQ)    |
 | PROMOTER_SERVICE_URL, PLACES_API_URL, TICKETS_API_URL, REVIEWS_API_URL | none        | required (Compose points at mocks) |
+
+## Authentication and roles
+
+Identity comes from the JWT of Group 4's Users service, sent as `Authorization: Bearer <token>` and verified
+in the service ([ADR 0010](../../docs/adr/0010-verify-jwt-in-service-internal-listener.md), which supersedes
+ADR 0004): RS256 signature against the keys at `${JWT_ISSUER}/.well-known/jwks.json` (cached), `iss` equal to
+`JWT_ISSUER`, `aud` `dcn-event-platform`, `exp`, and a `sub` (the user id). The `roles` claim is a
+comma-separated string (`client`, `promoter`, `venue-manager`, `admin`). The service is reachable from the internet,
+so `X-User-Id` and `X-User-Roles` are never trusted (a mismatch with the token is logged and ignored).
+
+| Route auth            | Meaning                                                                               | Refusal                                  |
+| --------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `public`              | anyone; a bad token is still a 401                                                    | 401 `invalid-token`                      |
+| `user`                | any valid token                                                                       | 401 `unauthenticated`                    |
+| `{ roles: [...] }`    | a valid token holding one of the roles (`requestPlaces`, `bookPlace` need `promoter`) | 401, or 403 `forbidden-role` naming them |
+| `caller`              | a valid token, or `X-Service-Name` on the internal listener                           | 401                                      |
+| `{ services: [...] }` | only those services, internal listener only                                           | 401 (no name), 403 `forbidden-service`   |
+
+The API runs two listeners: the public one (`PORT`) takes bearer tokens only and ignores `X-Service-Name`; the
+internal one (`INTERNAL_PORT`) serves every route, also accepts `X-Service-Name`, and is the only one that mounts
+`{ services }` routes (404 on the public one). Publish only the public port; keep 3003 on the private network.
+Locally, get a token from the mocks: `curl -X POST localhost:4000/users/token -H 'content-type: application/json'
+-d '{"roles":["promoter"]}'`. In tests use `test/support/auth.ts` (`asUser(userId, roles)`).
 
 ## The worker
 
@@ -98,12 +155,22 @@ The worked example is `test/integration/example-endpoint.test.ts`: copy its shap
      (`event.assertOwnedBy(userId)`), call **one** aggregate method, `tx.events.update(event)` (or `add`), then
      `tx.outbox.add(integrationEvents.toOutboxMessages(event.pullDomainEvents()))`. The event and its messages
      commit together, or neither does.
-2. **Schemas** in `src/adapters/http/<feature>-schemas.ts` (Zod: body, params, query). Query values arrive as
-   strings: use `queryInteger` (from `validate.ts`) for numbers, never `z.coerce.number()` / `z.coerce.boolean()`.
-3. **Router** in `src/adapters/http/<feature>-router.ts`: caller rule (`requireUser`, `requireService(...)`,
-   `requireCaller`, or none for public routes) → `validate({ body, params, query })` → `execute(...)` → response.
-   Read the caller with `identity(res)` and the parsed input with `input(res)`.
-4. **Wire it** in `src/main/api.ts` `registerRoutes`.
+2. **Route definition** in `src/adapters/http/routes/<feature>.routes.ts` with `defineRoute` (schemas, auth,
+   responses: use `jsonResponse` / `problemResponse` for 404/409/422), added to `apiRoutes` in
+   `routes/index.ts`. Query values arrive as strings: use `queryInteger` (from `validate.ts`) for numbers, never
+   `z.coerce.number()` / `z.coerce.boolean()`. `params` and `query` are `z.object(...)`, and the `params` keys
+   must equal the path's `:names`.
+   - Give a schema used by more than one route (a response object, shared params) a `.meta({ id: 'Event' })`:
+     it becomes one `components.schemas` entry. A schema without an id is inlined at every use.
+   - An id'd schema whose input and output differ (a `.default()` or a transform) and that is used both as a
+     request and a response yields two components, `Event` and `EventOutput`.
+   - Two different schemas with the same id make `npm run openapi` throw; so do a duplicate `operationId` and
+     two paths that differ only in param names (`/events/:id` and `/events/:eventId`).
+3. **Wire it** with `bind(definition, (input, res) => ...)` in `src/main/api.ts` `routes`. The caller rule and
+   validation come from the definition; read the caller with `identity(res)`. `input.body`/`params`/`query` are
+   typed from the schemas, and `res.json(...)` accepts only a declared JSON response body. A definition listed
+   in `apiRoutes` but not bound is logged as a warning at startup (it would be published yet answer 404).
+4. **Regenerate the contract**: run `npm run openapi` and commit `openapi/event-service.yaml`.
 5. **Tests**: a unit test of the use case with in-memory fakes of the ports, and one supertest integration test.
 
 Errors need no handling in the route: throw domain errors (400/403/404/409 by their `kind`, problem `type`
@@ -148,6 +215,6 @@ Tests: `test/unit/application/place-copy-refresh.test.ts`, `test/integration/pla
   active span (for example by the Event Ends job) are published with no span.
 - Logs: pino JSON with `trace_id` and `span_id`.
 
-Prometheus, Tempo, Loki, Alloy and Grafana run from `docker-compose.observability.yml`; how to start them, what is
+Prometheus, Tempo, Loki, Alloy and Grafana run from the root `docker-compose.yml`; how to start them, what is
 collected and the demo script are in [observability/README.md](../../observability/README.md). Decision:
 [ADR 0009](../../docs/adr/0009-observability-stack.md).

@@ -2,31 +2,31 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createApp } from '../../../src/adapters/http/app.js';
 import { input, queryInteger, validate } from '../../../src/adapters/http/validate.js';
+import { appWith, rawRoute } from '../../support/raw-routes.js';
 
-const app = createApp({
-  logger: pino({ level: 'silent' }),
-  registerRoutes: (a) => {
-    a.post(
-      '/things/:id',
-      validate({
-        params: z.object({ id: z.uuid() }),
-        body: z.object({ title: z.string().min(1), maxTickets: z.number().int().positive() }),
-      }),
-      (_req, res) => {
-        res.json(input(res));
-      },
-    );
-    a.get(
-      '/things',
-      validate({ query: z.object({ page: queryInteger.pipe(z.number().min(1)).default(1) }) }),
-      (_req, res) => {
-        res.json(input(res).query);
-      },
-    );
-  },
-});
+const app = appWith(
+  { logger: pino({ level: 'silent' }) },
+  rawRoute(
+    'post',
+    '/things/:id',
+    validate({
+      params: z.object({ id: z.uuid() }),
+      body: z.object({ title: z.string().min(1), maxTickets: z.number().int().positive() }),
+    }),
+    (_req, res) => {
+      res.json(input(res));
+    },
+  ),
+  rawRoute(
+    'get',
+    '/things',
+    validate({ query: z.object({ page: queryInteger.pipe(z.number().min(1)).default(1) }) }),
+    (_req, res) => {
+      res.json(input(res).query);
+    },
+  ),
+);
 
 const ID = '3f2b8c1e-5d4a-4b6e-9a1c-7e2d9f0a1b2c';
 
