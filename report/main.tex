@@ -365,8 +365,9 @@ Tickets $\rightarrow$ Promoter & \code{GET /promoters/{id}/tax-id} & Needed to i
 \end{tabularx}
 \end{table}
 
-Calls to Places go directly to the service, not through the Gateway, with the header
-\code{X-Service-Name: events}. Every outbound call has a timeout and a circuit breaker
+Calls between services go directly, not through the Gateway, to the callee's internal listener (on the
+private network) with \code{X-Service-Name}: we send \code{events} to Places, and Tickets and Reviews reach our
+internal listener the same way (Section~\ref{sec:security}). Every outbound call has a timeout and a circuit breaker
 (Section~\ref{sec:timeout-breaker}).
 
 \begin{table}[!htb]
@@ -401,34 +402,75 @@ message is handled once by the service. Messages that cannot be handled go throu
 % ===========================================================================
 \subsection{Security design}\label{sec:security}
 
-\paragraph{Authentication.} Users authenticate with the Users service, which issues a JWT. The token is
-validated \textbf{only at the Gateway}, which removes any \code{X-User-Id}, \code{X-User-Roles} and
-\code{X-Service-Name} sent by the client and sets \code{X-User-Id} and \code{X-User-Roles} itself. Our services
-never see the JWT; they trust those headers (ADR~0004). Services that call us directly identify themselves with
-\code{X-Service-Name} (\code{tickets}, \code{reviews}).
-
-\paragraph{Authorization.} Each route declares who may call it, in
-\repo{services/event-service/src/adapters/http/auth.ts}:
+\paragraph{Authentication.} Users log in to Group~4's Users service, which issues an RS256 JWT. The token
+carries \code{sub} (the user id), \code{roles} (a comma-separated string), \code{iss} (the Gateway URL) and
+\code{aud} \code{dcn-event-platform}. The token is validated \textbf{twice}:
 \begin{itemize}
-  \item a \textbf{user}: 401 without \code{X-User-Id};
-  \item a \textbf{service} from an allowed list: 401 without \code{X-Service-Name}, 403 if not allowed;
-  \item either of the two, or public.
+  \item at the Gateway (Group~4's JWT authorizer);
+  \item \textbf{in our services} (ADR~0010, superseding ADR~0004), which check the signature against Group~4's
+        public keys (JWKS, cached), the issuer, the audience and the expiry.
 \end{itemize}
-Blank headers count as missing. Ownership is checked by the aggregate (\code{event.assertOwnedBy}, 403
-\code{not-event-owner}).
+The Gateway forwards to our \textbf{public} URL, so anyone could call us directly with forged \code{X-User-Id}
+or \code{X-User-Roles} headers. We therefore take the identity from the verified token's \code{sub} and the
+roles from its \code{roles} claim, and ignore those headers. A missing token on a protected route gives 401
+\code{unauthenticated}, and an invalid, expired or foreign token gives 401 \code{invalid-token}. Both carry
+\code{WWW-Authenticate: Bearer}. The code is shared by both services: \repo{packages/auth}, used from
+\repo{services/event-service/src/adapters/http/auth.ts}.
 
-\paragraph{Roles.} \todo{Roles carried by the Users service's token and the operations each may call; 403 on
-the wrong role. Not implemented yet: no route reads \code{X-User-Roles}.}
+\paragraph{Services calling us.} Group~3 (\code{tickets}) and Group~1 (\code{reviews}) call us directly with
+\code{X-Service-Name}. We follow Group~5's model (their ADR-0011), so the subsystem has one rule. Each service
+runs two listeners:
+\begin{itemize}
+  \item the \textbf{public} one (port 3002) accepts only Bearer tokens and ignores \code{X-Service-Name};
+  \item the \textbf{internal} one (port 3003), on the private network only and never published, also accepts
+        \code{X-Service-Name} from an allowed list.
+\end{itemize}
+Service-only routes such as \code{getReviewEligibility} exist only on the internal listener.
+
+\paragraph{Roles.} The roles are Group~4's: \code{client} (every new user), \code{promoter},
+\code{venue-manager} and \code{admin} (granted by an admin). Each route declares its rule in \code{defineRoute}
+(\repo{services/event-service/src/adapters/http/route.ts}). A valid token without the required role gets 403
+\code{forbidden-role}. Ownership is checked on top of the role, by the aggregate (403 \code{not-event-owner}).
+Table~\ref{tab:roles} lists the rules. \code{client}, \code{venue-manager} and \code{admin} grant nothing
+extra in our services.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Who may call each operation.}\label{tab:roles}
+\begin{tabularx}{\textwidth}{@{}P{7.4cm} L@{}}
+\toprule
+Operation & Rule \\
+\midrule
+\code{findEvents} & public \\
+\code{getEventDetails} & public; a DRAFT only for its owner \\
+\code{getEventRating}, \code{registerPromoter}, \code{getPromoterProfile} & any authenticated user \\
+\code{createEvent}, \code{listMyEvents}, \code{updatePromoterProfile} & role \code{promoter} \\
+\code{requestPlaces}, \code{bookPlace}, \code{updateEvent}, \code{deleteEvent}, \code{publishEvent},
+\code{postponeEvent}, \code{cancelEvent} & role \code{promoter} and owner of the event \\
+\code{getTaxId} & the owner (role \code{promoter}), or service \code{tickets} (internal listener) \\
+\code{getReviewEligibility} & service \code{reviews} (internal listener) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Demo.} Two users with different roles: a \code{client} and a \code{promoter}. Locally the mocks
+issue the tokens (\code{POST /users/token}); with Group~4, they come from \code{POST /users/login}.
+\code{bookPlace} without a token gives 401, with the \code{client} token 403 \code{forbidden-role}, and with the
+\code{promoter} token who owns the event 200. Decoding each token (its payload is base64url) shows its
+\code{roles} claim. Script: \repo{services/event-service/scripts/smoke-booking.sh}.
 
 \paragraph{Alternatives considered.}
 \begin{itemize}
-  \item \textbf{Validating the JWT in each service as well as at the Gateway} (defence in depth). Rejected for
-        now: the Gateway is the only way in, and it would require Group~4 to share their keys or issue an
-        internal token.
-  \item \textbf{A shared secret between services}, checked on service-only routes. Kept as a later improvement
-        if services become reachable without the Gateway.
-  \item \textbf{Rate limiting and \code{helmet} in each service.} Rate limiting is the Gateway's job;
-        \code{helmet}'s headers protect browser pages, of little value for a JSON API behind a Gateway.
+  \item \textbf{Trust the Gateway's identity headers} (our first design, ADR~0004). Rejected once Group~4's
+        setup showed the Gateway forwards to a public URL: anyone could forge the headers.
+  \item \textbf{A shared secret (\code{X-Service-Key}) on service routes.} It works across networks, but
+        Groups~1 and~3 would have to change their clients and agree on secrets with us. Group~5 had already
+        chosen the internal listener.
+  \item \textbf{mTLS} between services, or an \textbf{IP allowlist} of the Gateway. mTLS needs certificates for
+        every group and environment. An allowlist does not work because AWS API Gateway's egress addresses are
+        shared and change, and it says nothing about the user.
+  \item \textbf{Rate limiting and \code{helmet} in each service.} Rate limiting is the Gateway's job.
+        \code{helmet}'s headers protect browser pages and add little to a JSON API.
 \end{itemize}
 
 \paragraph{Risks and mitigations.} Table~\ref{tab:risks} lists what can go wrong and what we do about it.
@@ -440,10 +482,19 @@ the wrong role. Not implemented yet: no route reads \code{X-User-Roles}.}
 \toprule
 What can go wrong & Mitigation \\
 \midrule
-Someone reaches a service directly and forges the headers, impersonating a user or the Tickets service (and
-reading a tax ID). & Only the Gateway is exposed; the services and their databases are on the internal network
-only. \todo{Not yet true: the local Compose publishes ports 3001, 3002, 4000, 5672 and 15672 on the host. Close them in the deployment.} \\
-A client sends identity headers through the Gateway. & The Gateway strips them (agreed with Group~4). \\
+Someone calls our public URL directly, bypassing the Gateway, and forges \code{X-User-Id} or
+\code{X-User-Roles}. & The services verify the JWT themselves and take the identity and roles only from it; the
+headers are ignored (ADR~0010). \\
+A forged, expired or foreign token. & RS256 signature against Group~4's JWKS, issuer, audience and expiry
+checked: 401. \\
+A user without the right role calls a promoter operation. & Role rule per route: 403 \code{forbidden-role}. \\
+Someone on the internet sends \code{X-Service-Name: tickets} to read a tax ID. & \code{X-Service-Name} is
+accepted only on the internal listener, which is never published; service-only routes do not exist on the
+public one. \\
+A role is revoked while a token is still valid. & Accepted risk: at most the token lifetime (1\,h, set by
+Group~4). \\
+Databases or the broker reached from outside. & Only the public API ports are published in the deployment;
+databases and the internal listener stay on the private network. \\
 A user acts on someone else's event. & The promoter id is never taken from the request; the aggregate checks
 the owner (Section~\ref{sec:services}). \\
 Internals leak in error responses. & 500 responses carry no error details in production; errors are
@@ -774,12 +825,13 @@ ADR & Decision \\
 message schemas. \\
 0002 & Rich DDD aggregates inside hexagonal layers. \\
 0003 & API and worker as two processes from one image, with exactly one worker. \\
-0004 & Security model: trust the Gateway's identity headers and enforce caller rules per route. \\
+0004 & Security model: trust the Gateway's identity headers. \textit{Superseded by 0010.} \\
 0005 & Transactional outbox, written through a unit of work. \\
 0006 & Optimistic concurrency with a version column. \\
 0007 & Timeout and circuit breaker on outbound calls. \\
 0008 & Idempotent consumer and dead-letter queue. \\
 0009 & Observability: prom-client and Prometheus, OpenTelemetry traces to Tempo, logs to Loki, one Grafana. \\
+0010 & Verify the Users JWT in each service, roles from the token, service calls only on an internal listener. \\
 \bottomrule
 \end{tabularx}
 \end{table}
