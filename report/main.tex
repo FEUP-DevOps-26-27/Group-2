@@ -780,7 +780,12 @@ of Places consumed by us.}
   \item \textbf{docker-build}: builds the image of every folder with a Dockerfile (both services and the
         mocks), after \code{quality} passes.
 \end{itemize}
-\todo{Link the latest green run on main and an earlier run that failed the gate.}
+\paragraph{A run that failed the gate.}
+\href{https://github.com/FEUP-DevOps-26-27/Group-2/actions/runs/48771889166}{Run 48771889166} (pull request
+\#45) failed the coverage gate: the first commit added the shared JWT package \repo{packages/auth} with a single
+test, so its coverage was 19.78\,\% of lines (12.5\,\% of functions), below the 50\,\% threshold, and the
+\code{quality} job stopped. The next commit added the package's tests (100\,\% of lines) and the run passed.
+\todo{Link the latest green run on main.}
 
 % ===========================================================================
 \subsection{Project management on GitHub}
