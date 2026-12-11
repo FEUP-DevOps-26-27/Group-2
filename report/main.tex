@@ -623,9 +623,10 @@ how slow are they?''
         and \code{event-worker};
   \item \repo{observability/prometheus/prometheus.yml}: Prometheus scrapes both every 5\,s;
   \item \repo{observability/grafana/dashboards/event-service.json}: the provisioned dashboard. It has rows for
-        HTTP (request rate and p95 latency by route, 5xx rate), resilience (breaker state, dependency calls,
-        fallbacks), messaging (outbox, consumption), the process (event loop lag, memory) and the service's
-        logs.
+        HTTP (request rate and p95 latency by route, error rate as 4xx and 5xx), resilience (breaker state,
+        dependency calls, fallbacks), messaging (outbox, consumption), the process (event loop lag, memory),
+        traces (requests that failed, requests slower than 1\,s; a click opens the trace) and logs (all, and
+        only errors and warnings).
 \end{itemize}
 
 \begin{table}[!htb]
@@ -682,10 +683,12 @@ and sends it as the AMQP \code{traceparent} header, and the consumer continues i
 chose Tempo over Jaeger because it lives in the same Grafana as the metrics and logs and links to them
 (ADR~0009). Tracing is off unless \code{OTEL_EXPORTER_OTLP_ENDPOINT} is set.
 
-\paragraph{Demo.} Call \code{PUT /events/{id}/place} with Places slow, find the request's trace in Grafana from
-its log line, and show the span of the call to Places that took 3\,s and ended in the timeout.
-\todo{Run this end to end before the demo: ADR~0009 notes the full stack was validated at configuration level
-only.}
+\paragraph{Demo.} Set Places to \code{slow} in the mocks and call \code{GET /events/{id}/places}: the client
+answers 503 after the 3\,s timeout. On the dashboard, the request appears in the \emph{Slow requests} traces
+panel (and the 503 in \emph{Requests that failed} and in the error logs). Opening the trace shows where the time
+went: the span of the call to Places took 3\,s and ended in the timeout, while the database query took a few
+milliseconds. From any error log line, the \code{TraceID} link opens the same trace. Run end to end on the full
+Compose stack on 2026-12-11.
 
 % ===========================================================================
 \subsection{Other observability in place}

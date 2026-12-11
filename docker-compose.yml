@@ -228,7 +228,9 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
       GF_AUTH_ANONYMOUS_ENABLED: 'true'
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Editor, not Viewer: opening a trace or a log's TraceID link goes to Explore, which a Viewer may
+      # not use. Local demo only; the provisioned dashboard cannot be overwritten from the UI.
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
