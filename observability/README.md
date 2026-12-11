@@ -1,14 +1,14 @@
 # Observability stack
 
-Opt-in Compose file that adds Prometheus (metrics), Tempo (traces), Loki and Alloy (logs) and a provisioned Grafana for the event service. Local demo only: Grafana allows anonymous Viewer access and the admin login is `admin` / `admin`.
+Prometheus (metrics), Tempo (traces), Loki and Alloy (logs) and a provisioned Grafana for the event service. They are part of the root `docker-compose.yml`, so they start with everything else. Local demo only: Grafana allows anonymous Viewer access and the admin login is `admin` / `admin`.
 
 ## Run
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
+docker compose up --build
 ```
 
-The override file sets `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318` on `event-api` and `event-worker`. Without it, tracing stays off.
+Compose sets `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318` on `event-api` and `event-worker`. A service run outside Compose traces only if that variable is exported.
 
 | What       | URL                                               | Host port variable (default) |
 | ---------- | ------------------------------------------------- | ---------------------------- |

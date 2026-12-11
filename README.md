@@ -18,8 +18,7 @@ Design and rationale: [docs/2026-11-28-codebase-organization-design.md](docs/202
 ├─ mocks/                  fake Group 1, 3 and 5 APIs (placeholder, see its README)
 ├─ docs/                   design doc and spec
 ├─ .github/                CI workflow, issue and PR templates
-├─ docker-compose.yml      both services, two Postgres instances, broker
-├─ docker-compose.observability.yml  opt-in Prometheus, Tempo, Loki, Alloy, Grafana (see observability/)
+├─ docker-compose.yml      the whole subsystem: both services, two Postgres, broker, mocks, Prometheus/Tempo/Loki/Alloy/Grafana
 ├─ vitest.shared.ts        shared test and coverage config (threshold lives here)
 └─ tsconfig.base.json, eslint.config.mjs, .prettierrc.json
 ```
@@ -41,7 +40,7 @@ docker compose up --build
 npm run dev -w services/event-service
 ```
 
-Observability (metrics, traces, logs in Grafana) is opt-in: `docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build`, see [observability/README.md](observability/README.md).
+The same command starts the observability stack (metrics, traces, logs in Grafana on http://localhost:3000), see [observability/README.md](observability/README.md). `docker compose down` keeps the data (named volumes); `down -v` deletes it.
 
 Dockerfiles are built with the repo root as context: `docker build -f services/<name>/Dockerfile .`.
 

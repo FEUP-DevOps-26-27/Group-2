@@ -1,4 +1,7 @@
-# Local and demo runs. Deployment beyond local is an open question (Q8).
+# The whole subsystem in one file: `docker compose up --build` from a fresh clone.
+# Both services with their databases, the broker, the mocks of Groups 1, 3 and 5, and the
+# observability stack (Prometheus, Tempo, Loki, Alloy, Grafana; local demo only: anonymous Grafana,
+# default admin credentials). Data lives in named volumes, so `down` then `up` keeps it.
 # Variables come from .env (see .env.example); the defaults below work without one.
 # Personal additions go in docker-compose.override.yml (git-ignored).
 
@@ -53,6 +56,8 @@ services:
     ports:
       - '${EVENT_PORT:-3002}:3002'
     environment: &event-env
+      OTEL_SERVICE_NAME: event-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
       NODE_ENV: ${NODE_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: 3002
@@ -83,7 +88,9 @@ services:
   event-worker:
     image: group2-event-service
     command: ['node', '--import', './dist/main/telemetry.js', 'dist/main/worker.js']
-    environment: *event-env
+    environment:
+      <<: *event-env
+      OTEL_SERVICE_NAME: event-worker
     depends_on:
       event-migrate:
         condition: service_completed_successfully
@@ -151,9 +158,9 @@ services:
       timeout: 5s
       retries: 5
 
-  # Placeholder until Group 4 decides RabbitMQ vs Pulsar (Q1).
+  # Local stand-in for Group 4's shared broker (Amazon MQ for RabbitMQ 3.13, same major.minor).
   broker:
-    image: rabbitmq:4-management-alpine
+    image: rabbitmq:3.13-management-alpine
     healthcheck:
       test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
       interval: 10s
@@ -163,6 +170,73 @@ services:
       - '5672:5672'
       - '15672:15672'
 
+  # ----- Observability -----
+
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - '${PROMETHEUS_PORT:-9090}:9090'
+
+  tempo:
+    image: grafana/tempo:2.10.0
+    command: ['-config.file=/etc/tempo/tempo.yaml']
+    volumes:
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - '${TEMPO_PORT:-3200}:3200'
+      - '${OTLP_PORT:-4318}:4318' # OTLP/HTTP, for a service run outside Compose
+
+  loki:
+    image: grafana/loki:3.7.0
+    command: ['-config.file=/etc/loki/local-config.yaml']
+    volumes:
+      - loki-data:/loki
+    ports:
+      - '${LOKI_PORT:-3100}:3100'
+
+  # Collects the logs of event-api, event-worker and mocks through the Docker socket.
+  alloy:
+    image: grafana/alloy:v1.16.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:13.2.7
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - '${GRAFANA_PORT:-3000}:3000'
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
 volumes:
   promoter-db-data:
   event-db-data:
+  prometheus-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

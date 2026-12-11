@@ -23,8 +23,12 @@ broker), and what did it say (logs). The three should be viewed in one place and
 - **One Grafana** with the datasources and a dashboard provisioned from files; a log line links to its trace and a
   trace to its logs.
 
-The stack is a separate Compose file, `docker-compose.observability.yml`, layered on the normal one. Tracing is off
-unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+The stack runs in the same `docker-compose.yml` as the services, so one `docker compose up` starts everything the
+demo needs. Tracing is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set; Compose sets it for the event service.
+
+> **Amended 2026-12-11.** The stack first lived in a separate file, `docker-compose.observability.yml`, layered on
+> the normal one. It was merged into `docker-compose.yml`: the course asks for a one-command `docker compose up`, and
+> the metrics dashboards are part of the demo, so an opt-in second file only added a flag to forget.
 
 ## Alternatives considered
 
