@@ -187,6 +187,6 @@ Tests: `test/unit/application/place-copy-refresh.test.ts`, `test/integration/pla
   active span (for example by the Event Ends job) are published with no span.
 - Logs: pino JSON with `trace_id` and `span_id`.
 
-Prometheus, Tempo, Loki, Alloy and Grafana run from `docker-compose.observability.yml`; how to start them, what is
+Prometheus, Tempo, Loki, Alloy and Grafana run from the root `docker-compose.yml`; how to start them, what is
 collected and the demo script are in [observability/README.md](../../observability/README.md). Decision:
 [ADR 0009](../../docs/adr/0009-observability-stack.md).

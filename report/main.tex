@@ -554,10 +554,10 @@ place, a warning in the logs, and the Grafana panel \emph{Fallbacks (last 5 min)
 \section{Observability patterns}\label{sec:observability}
 
 The observability stack is Prometheus (metrics), Tempo (traces), Loki with Grafana Alloy (logs) and one Grafana
-that links the three (ADR~0009). It is a separate Compose file layered on the normal one, so the normal
-\code{docker compose up} is unchanged:
-\shell{docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build}
-Configuration: \repo{observability}, \repo{docker-compose.observability.yml}.
+that links the three (ADR~0009). It runs in the same Compose file as the services, so one command starts
+everything:
+\shell{docker compose up --build}
+Configuration: \repo{observability}, \repo{docker-compose.yml}.
 
 % ===========================================================================
 \subsection{Application metrics and dashboards}\label{sec:metrics}
