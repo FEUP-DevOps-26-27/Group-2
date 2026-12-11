@@ -5,9 +5,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { eventsRoutes } from '../../../src/adapters/http/routes/events.routes.js';
 import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
+import { CancelEvent } from '../../../src/application/commands/cancel-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
+import { CancellationReason } from '../../../src/domain/event-lifecycle.js';
 import { Venue } from '../../../src/domain/place.js';
 import { aDraft, anEvent } from '../../support/events.js';
 import { FakePlaces, InMemoryEvents, SilentLogger } from '../../support/fakes.js';
@@ -19,7 +21,7 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (requestPlaces, bookPlace)', () => {
+describe('events routes (requestPlaces, bookPlace, cancelEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   let places: FakePlaces;
@@ -33,15 +35,17 @@ describe('events routes (requestPlaces, bookPlace)', () => {
       Venue.of({ placeId: VENUE_ID, name: 'Coliseu', city: 'Porto', capacity: 500 }),
     );
     store = new InMemoryEvents(draft, published);
+    const integrationEvents = new IntegrationEventMapper();
     const routes = eventsRoutes({
       requestPlaces: new RequestPlaces(store, places),
       bookPlace: new BookPlace(
         store,
         store.unitOfWork(),
-        new IntegrationEventMapper(),
+        integrationEvents,
         places,
         new BookingFlow(places, new SilentLogger()),
       ),
+      cancelEvent: new CancelEvent(store.unitOfWork(), integrationEvents),
     });
     app = createApp({
       logger: pino({ level: 'silent' }),
@@ -184,6 +188,90 @@ describe('events routes (requestPlaces, bookPlace)', () => {
     it('503 when Places is unavailable', async () => {
       places.bookFailure = new DependencyUnavailableError('places');
       expect((await put(draft.eventId, { placeId: VENUE_ID })).status).toBe(503);
+    });
+  });
+
+  describe('POST /events/:eventId/cancel', () => {
+    const cancel = (
+      eventId: string,
+      body: unknown = { reason: 'Artist ill' },
+      headers: Record<string, string> = OWNER,
+    ) =>
+      request(app)
+        .post(`/events/${eventId}/cancel`)
+        .set(headers)
+        .send(body as object);
+
+    it('204 on a PUBLISHED event and writes EventCancelled to the outbox', async () => {
+      const res = await cancel(published.eventId, { reason: '  Artist ill  ' });
+      expect(res.status).toBe(204);
+      expect(res.text).toBe('');
+      expect(store.get(published.eventId).status).toBe('CANCELLED');
+      expect(store.outbox.map((m) => m.type)).toEqual(['EventCancelled']);
+    });
+
+    it('400 for an invalid event id or invalid reason', async () => {
+      expect((await cancel('nope')).status).toBe(400);
+      expect((await cancel(published.eventId, {})).status).toBe(400);
+      expect((await cancel(published.eventId, { reason: '   ' })).status).toBe(400);
+      expect(
+        (
+          await cancel(published.eventId, {
+            reason: 'x'.repeat(CancellationReason.MAX_LENGTH + 1),
+          })
+        ).status,
+      ).toBe(400);
+      expect(store.outbox).toHaveLength(0);
+    });
+
+    it('401 without a token, 403 for a client, then 204 for the promoter owner', async () => {
+      expect((await cancel(published.eventId, { reason: 'Artist ill' }, {})).status).toBe(401);
+      const client = await cancel(published.eventId, { reason: 'Artist ill' }, CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect(store.outbox).toHaveLength(0);
+      expect((await cancel(published.eventId)).status).toBe(204);
+    });
+
+    it('403 for another promoter', async () => {
+      const res = await cancel(published.eventId, { reason: 'x' }, await asUser('someone'));
+      expect(res.status).toBe(403);
+      expect(res.body.type).toBe('urn:group2:problem:not-event-owner');
+      expect(store.outbox).toHaveLength(0);
+    });
+
+    it('404 for an unknown event', async () => {
+      expect((await cancel(randomUUID())).status).toBe(404);
+    });
+
+    it('409 when not PUBLISHED (DRAFT, COMPLETED, or already CANCELLED)', async () => {
+      const completed = anEvent({ status: 'COMPLETED' });
+      const cancelled = anEvent({ status: 'CANCELLED' });
+      store = new InMemoryEvents(draft, completed, cancelled);
+      const routes = eventsRoutes({
+        requestPlaces: new RequestPlaces(store, places),
+        bookPlace: new BookPlace(
+          store,
+          store.unitOfWork(),
+          new IntegrationEventMapper(),
+          places,
+          new BookingFlow(places, new SilentLogger()),
+        ),
+        cancelEvent: new CancelEvent(store.unitOfWork(), new IntegrationEventMapper()),
+      });
+      app = createApp({
+        logger: pino({ level: 'silent' }),
+        routes,
+        documentedRoutes: eventsRouteDefinitions,
+        verifier: testVerifier,
+      });
+
+      for (const e of [draft, completed, cancelled]) {
+        const res = await cancel(e.eventId);
+        expect(res.status).toBe(409);
+        expect(res.body.type).toBe('urn:group2:problem:invalid-event-state');
+      }
+      expect(store.outbox).toHaveLength(0);
     });
   });
 });
