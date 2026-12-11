@@ -1,6 +1,6 @@
 # Observability stack
 
-Prometheus (metrics), Tempo (traces), Loki and Alloy (logs) and a provisioned Grafana for the event service. They are part of the root `docker-compose.yml`, so they start with everything else. Local demo only: Grafana allows anonymous Viewer access and the admin login is `admin` / `admin`.
+Prometheus (metrics), Tempo (traces), Loki and Alloy (logs) and a provisioned Grafana for the event service. They are part of the root `docker-compose.yml`, so they start with everything else. Local demo only: Grafana allows anonymous Editor access (Explore, where trace links open, needs it) and the admin login is `admin` / `admin`.
 
 ## Run
 
