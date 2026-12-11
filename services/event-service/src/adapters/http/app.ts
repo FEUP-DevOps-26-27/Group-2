@@ -116,7 +116,12 @@ export function createApp(deps: AppDeps): Express {
       // Route template (never the raw URL) keeps label cardinality bounded.
       const route = RouteTemplate.of(res);
       metrics?.observeHttpRequest(req.method, route, res.statusCode, ms / 1000);
-      log.info({ method: req.method, url: req.originalUrl, status: res.statusCode, ms }, 'request');
+      // The level follows the outcome, so Loki's `level` label alone finds the failed requests.
+      const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
+      log[level](
+        { method: req.method, url: req.originalUrl, status: res.statusCode, ms },
+        'request',
+      );
     });
     next();
   });

@@ -26,6 +26,7 @@ export class ServiceMetrics implements FallbackRecorder {
   private readonly httpRequests: Counter<'method' | 'route' | 'status_code'>;
   private readonly httpDuration: Histogram<'method' | 'route' | 'status_code'>;
   private readonly breakerState: Gauge<'dependency'>;
+  private readonly breakerOpened: Counter<'dependency'>;
   private readonly dependencyCalls: Counter<'dependency' | 'outcome'>;
   private readonly fallbacks: Counter<'dependency' | 'fallback'>;
   private readonly outboxPublishes: Counter<'outcome'>;
@@ -50,6 +51,13 @@ export class ServiceMetrics implements FallbackRecorder {
     this.breakerState = new Gauge({
       name: 'circuit_breaker_state',
       help: 'Circuit breaker state by dependency: closed 0, half-open 1, open 2',
+      labelNames: ['dependency'],
+      registers: [this.registry],
+    });
+    // The gauge is sampled every scrape; this counter keeps every opening, however short.
+    this.breakerOpened = new Counter({
+      name: 'circuit_breaker_opened_total',
+      help: 'Times a circuit breaker moved to open, by dependency',
       labelNames: ['dependency'],
       registers: [this.registry],
     });
@@ -87,6 +95,8 @@ export class ServiceMetrics implements FallbackRecorder {
 
   setBreakerState(dependency: Dependency, state: BreakerState): void {
     this.breakerState.set({ dependency }, ServiceMetrics.BREAKER_STATE_VALUES[state]);
+    // inc(0) publishes the zero series, so increase() sees the first opening.
+    this.breakerOpened.inc({ dependency }, state === 'open' ? 1 : 0);
   }
 
   /** Publishes the zero series of a dependency's calls, so `increase()` sees the first call. */
