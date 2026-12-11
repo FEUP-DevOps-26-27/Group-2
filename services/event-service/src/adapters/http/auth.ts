@@ -35,7 +35,7 @@ const INVALID_TOKEN_CHALLENGE = 'Bearer error="invalid_token"';
 
 /** Refuses every token: the safe default for an app that has no verifier (the worker). */
 export const rejectAllTokens: TokenVerifier = {
-  verify: () => Promise.reject(new InvalidTokenError('keys-unavailable')),
+  verify: () => Promise.reject(new InvalidTokenError('bad-signature')),
 };
 
 export interface IdentifyOptions {
@@ -58,7 +58,18 @@ export function identify({ verifier, listener, logger }: IdentifyOptions): Reque
         id.userId = user.userId;
         id.roles = user.roles;
       } catch (err) {
-        const reason = err instanceof InvalidTokenError ? err.reason : 'unexpected';
+        if (!(err instanceof InvalidTokenError)) throw err;
+        const { reason } = err;
+        if (reason === 'keys-unavailable') {
+          // Users' keys cannot be fetched: our dependency is down, not the client's token wrong.
+          logger.warn({ reason, requestId: res.locals['requestId'] }, 'cannot verify tokens');
+          throw new HttpProblem({
+            status: 503,
+            title: 'Service Unavailable',
+            detail: 'Tokens cannot be verified right now; retry later',
+            type: problemType('token-keys-unavailable'),
+          });
+        }
         // The reason only: the token itself is never logged.
         logger.info({ reason, requestId: res.locals['requestId'] }, 'token rejected');
         res.set('WWW-Authenticate', INVALID_TOKEN_CHALLENGE);

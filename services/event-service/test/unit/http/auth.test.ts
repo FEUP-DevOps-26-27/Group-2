@@ -1,6 +1,7 @@
 import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
+import { InvalidTokenError } from '@group2/auth';
 import { createTestIssuer } from '@group2/auth/testing';
 import { identity } from '../../../src/adapters/http/auth.js';
 import { createApp } from '../../../src/adapters/http/app.js';
@@ -245,6 +246,34 @@ describe('identify and the caller guards', () => {
       const doc = (await request(publicApp).get('/openapi.json')).body;
       expect(Object.keys(doc.paths)).toContain('/reviews-only');
     });
+  });
+
+  it('503 when the signing keys cannot be fetched: the dependency is down, not the token', async () => {
+    const app = createApp({
+      logger,
+      routes,
+      documentedRoutes: routes.map((r) => r.definition),
+      verifier: { verify: () => Promise.reject(new InvalidTokenError('keys-unavailable')) },
+    });
+    const res = await request(app)
+      .get('/user')
+      .set(await asUser('u1'));
+    expect(res.status).toBe(503);
+    expect(res.body.type).toBe('urn:group2:problem:token-keys-unavailable');
+    expect(res.headers[WWW_AUTHENTICATE]).toBeUndefined();
+  });
+
+  it('an unexpected verifier failure is a 500, not a 401', async () => {
+    const app = createApp({
+      logger,
+      routes,
+      documentedRoutes: routes.map((r) => r.definition),
+      verifier: { verify: () => Promise.reject(new Error('boom')) },
+    });
+    const res = await request(app)
+      .get('/user')
+      .set(await asUser('u1'));
+    expect(res.status).toBe(500);
   });
 
   it('without a verifier every token is refused', async () => {

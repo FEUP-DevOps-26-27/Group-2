@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@group2/contracts": "*",
-    "@types/express": "^5.0.0"
+    "@types/express": "^5.0.0",
+    "jose": "^6.3.1"
   }
 }
