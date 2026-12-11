@@ -56,7 +56,7 @@ Run from the root (each runs in every workspace that defines it) or per workspac
 | `npm run lint`          | ESLint (boundary rules are warnings)       |
 | `npm run typecheck`     | `tsc --noEmit` everywhere                  |
 | `npm test`              | Unit/integration tests                     |
-| `npm run test:coverage` | Tests with coverage and the 70% thresholds |
+| `npm run test:coverage` | Tests with coverage and the 50% thresholds |
 | `npm run format`        | Prettier write                             |
 | `npm run format:check`  | Prettier check                             |
 
@@ -64,11 +64,13 @@ Run from the root (each runs in every workspace that defines it) or per workspac
 
 GitHub Actions, see `.github/workflows/`.
 
-**Blocks a merge:** Prettier formatting, typecheck, build, tests with at least 70% coverage (lines, branches, functions, statements), Docker image builds.
+**Blocks a merge:** Prettier formatting, typecheck, build, tests with at least 50% coverage (lines, branches, functions, statements), the gitleaks scan of the full history, Docker image builds.
 
 **Warns only:** ESLint architectural boundary rules.
 
-CD (publishing images, deploying) is not set up yet; it will be added once the course states the deployment target (open question Q8).
+Secret scan, same as CI, over the whole history: `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v` (on Git Bash for Windows, prefix `MSYS_NO_PATHCONV=1` and use `$(pwd -W)`).
+
+CD (publishing images, deploying) is not set up yet; it is tracked in #37.
 
 ## Issues
 

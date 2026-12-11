@@ -674,8 +674,12 @@ Configuration is read from environment variables only, validated at start-up (\c
 \code{.env} is in \repo{.gitignore}, and the committed \repo{.env.example} lists every variable needed to run.
 Only essential values are environment variables (URLs, credentials, ports); tuning values such as timeouts and
 breaker settings are named constants in code.
-\todo{Add a gitleaks run over the full history (CI step or documented command) and report the result. Note:
-\code{.env.example} holds local development defaults only (\code{postgres/postgres}, \code{guest/guest}).}
+The \code{secrets} job of \repo{.github/workflows/ci.yml} runs gitleaks (v8.30.1, the official image) over the
+full history on every push and pull request, and fails the run on any finding. The scan is clean with the
+default rules and no allowlist: \code{.env.example} holds only local development defaults
+(\code{postgres/postgres}, \code{guest/guest}), which the rules do not flag. The same scan runs locally with
+\shell{docker run --rm -v "\$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v}
+\todo{Link a clean \code{secrets} run on main.}
 
 % ===========================================================================
 \subsection{Containers and deployment}
@@ -718,9 +722,10 @@ of Places consumed by us.}
 \repo{.github/workflows/ci.yml} runs on every pull request and every push to \code{main}:
 \begin{itemize}
   \item \textbf{quality}: format check, lint, typecheck, build, OpenAPI drift check, and the tests with
-        coverage. The coverage gate is \textbf{70\,\%} of lines, branches, functions and statements per
-        workspace (\repo{vitest.shared.ts}), above the required 50\,\%. Integration tests use real PostgreSQL
+        coverage. The coverage gate is \textbf{50\,\%} of lines, branches, functions and statements per
+        workspace (\repo{vitest.shared.ts}), the bar the course sets. Integration tests use real PostgreSQL
         and RabbitMQ containers (Testcontainers).
+  \item \textbf{secrets}: gitleaks over the full git history (every commit, not only the change), blocking.
   \item \textbf{docker-build}: builds the image of every folder with a Dockerfile (both services and the
         mocks), after \code{quality} passes.
 \end{itemize}

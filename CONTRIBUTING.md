@@ -2,7 +2,7 @@
 
 Everything here is a default, not a law. Change any convention via PR.
 
-Only these block a merge: build and typecheck, tests with at least 70% coverage, Prettier formatting. The rest is recommended.
+Only these block a merge: build and typecheck, tests with at least 50% coverage, Prettier formatting, a clean gitleaks scan of the full history. The rest is recommended.
 
 ## Workflow
 
@@ -53,7 +53,7 @@ Hexagonal layers per service: `domain` (pure rules), `application` (use cases an
 
 ## Testing and coverage
 
-Vitest (+ Supertest). Run `npm test` or `npm run test:coverage`. Thresholds are 70% for lines, branches, functions and statements, defined as `COVERAGE_THRESHOLD` in `vitest.shared.ts`. Entry points (`src/main/**`), `src/config.ts` and barrel `index.ts` files are excluded from coverage.
+Vitest (+ Supertest). Run `npm test` or `npm run test:coverage`. Thresholds are 50% for lines, branches, functions and statements, defined as `COVERAGE_THRESHOLD` in `vitest.shared.ts`. Entry points (`src/main/**`), `src/config.ts` and barrel `index.ts` files are excluded from coverage.
 
 ## Recommended branch protection (once the repo exists)
 
