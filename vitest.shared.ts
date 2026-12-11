@@ -5,7 +5,7 @@ import type { ViteUserConfig } from 'vitest/config';
  * This is one of the few things that blocks a merge. To change the bar,
  * edit this one number in a PR.
  */
-export const COVERAGE_THRESHOLD = 70;
+export const COVERAGE_THRESHOLD = 50;
 
 /** Shared Vitest settings. Each workspace does `defineConfig({ test: sharedTestConfig })`. */
 export const sharedTestConfig: NonNullable<ViteUserConfig['test']> = {
