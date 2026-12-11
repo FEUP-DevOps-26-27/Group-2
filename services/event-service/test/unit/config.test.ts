@@ -11,12 +11,14 @@ describe('loadConfig', () => {
     REVIEWS_API_URL: 'http://mocks:4000/reviews',
   };
   const BROKER_URL = 'amqp://guest:guest@localhost:5672';
-  const valid = { DATABASE_URL, BROKER_URL, ...urls };
+  const JWT_ISSUER = 'https://gateway.example/users';
+  const valid = { DATABASE_URL, BROKER_URL, JWT_ISSUER, ...urls };
 
   it('applies defaults', () => {
     const config = loadConfig(valid);
     expect(config.NODE_ENV).toBe('development');
     expect(config.PORT).toBe(3002);
+    expect(config.INTERNAL_PORT).toBe(3003);
     expect(config.LOG_LEVEL).toBe('info');
     expect(config.DATABASE_URL).toBe(DATABASE_URL);
   });
@@ -40,12 +42,23 @@ describe('loadConfig', () => {
     expect(() => loadConfig(env)).toThrow(new RegExp(name));
   });
 
+  it('reads the internal port', () => {
+    expect(loadConfig({ ...valid, INTERNAL_PORT: '4011' }).INTERNAL_PORT).toBe(4011);
+  });
+
+  it('requires JWT_ISSUER, as a URL', () => {
+    const { JWT_ISSUER: _omitted, ...without } = valid;
+    expect(() => loadConfig(without)).toThrow(/JWT_ISSUER/);
+    expect(() => loadConfig({ ...valid, JWT_ISSUER: 'gateway' })).toThrow(/JWT_ISSUER/);
+    expect(loadConfig(valid).JWT_ISSUER).toBe(JWT_ISSUER);
+  });
+
   it('requires DATABASE_URL', () => {
-    expect(() => loadConfig({ BROKER_URL, ...urls })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ BROKER_URL, JWT_ISSUER, ...urls })).toThrow(/DATABASE_URL/);
   });
 
   it('requires BROKER_URL', () => {
-    expect(() => loadConfig({ DATABASE_URL, ...urls })).toThrow(/BROKER_URL/);
+    expect(() => loadConfig({ DATABASE_URL, JWT_ISSUER, ...urls })).toThrow(/BROKER_URL/);
   });
 
   it('accepts a missing OTLP endpoint', () => {

@@ -19,6 +19,7 @@ import { ConcurrencyConflictError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import type { TransactionContext, UnitOfWork } from '../../../src/application/ports.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
+import { asUser, testVerifier } from '../../support/auth.js';
 import { createLogger } from '../../../src/shared/logger.js';
 import { aDraft, anEvent } from '../../support/events.js';
 import { describeDb, testPrisma, truncateAll } from '../../support/db.js';
@@ -30,7 +31,7 @@ const LISBON_2000 = '22222222-2222-4222-8222-222222222222';
 const PORTO_50 = '33333333-3333-4333-8333-333333333333';
 const UNKNOWN_VENUE = '99999999-0000-4000-8000-000000000000';
 const OWNER = 'promoter-1';
-const asOwner = { 'X-User-Id': OWNER };
+const asOwner = await asUser(OWNER);
 const logger = createLogger({ level: 'silent', nodeEnv: 'test' });
 const CLIENT_TIMEOUT_MS = 300;
 
@@ -93,6 +94,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
     app = createApp({
       logger,
       documentedRoutes: eventsRouteDefinitions,
+      verifier: testVerifier,
       routes: eventsRoutes({
         requestPlaces: new RequestPlaces(repository, places),
         bookPlace: new BookPlace(
@@ -217,7 +219,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
   });
 
   describe('caller and event rules', () => {
-    it('401 without X-User-Id on both endpoints', async () => {
+    it('401 without a token on both endpoints', async () => {
       const id = await seedDraft();
       expectProblem(await request(app).get(`/events/${id}/places`), 401);
       expectProblem(await putPlace(id, PORTO_500, {}), 401);
@@ -225,7 +227,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
 
     it('403 for another user on both endpoints; nothing booked', async () => {
       const id = await seedDraft();
-      const other = { 'X-User-Id': 'someone-else' };
+      const other = await asUser('someone-else');
       expectProblem(await request(app).get(`/events/${id}/places`).set(other), 403);
       expectProblem(await putPlace(id, PORTO_500, other), 403);
       expect(await mockBookings(id)).toHaveLength(0);

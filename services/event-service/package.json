@@ -23,6 +23,7 @@
     "openapi:check": "tsx src/main/openapi.ts --check"
   },
   "dependencies": {
+    "@group2/auth": "*",
     "@group2/contracts": "*",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",

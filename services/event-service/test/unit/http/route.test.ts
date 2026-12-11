@@ -4,6 +4,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { identify } from '../../../src/adapters/http/auth.js';
+import { asUser, testVerifier } from '../../support/auth.js';
 import { errorHandler } from '../../../src/adapters/http/problem.js';
 import {
   bind,
@@ -14,11 +15,13 @@ import {
 } from '../../../src/adapters/http/route.js';
 import { queryInteger } from '../../../src/adapters/http/validate.js';
 
+const logger = pino({ level: 'silent' });
+
 function appWith(bound: BoundRoute) {
   const app = express();
-  app.use(express.json(), identify);
+  app.use(express.json(), identify({ verifier: testVerifier, listener: 'internal', logger }));
   app[bound.definition.method](bound.definition.path, ...bound.handler);
-  app.use(errorHandler(pino({ level: 'silent' })));
+  app.use(errorHandler(logger));
   return app;
 }
 
@@ -109,11 +112,28 @@ describe('bind', () => {
       },
     );
 
-  it('rejects a user route without X-User-Id', async () => {
+  it('rejects a user route without a token', async () => {
     const res = await request(appWith(route('user')))
       .post('/things/e1?page=2')
       .send({});
     expect(res.status).toBe(401);
+  });
+
+  it('forbids a token without the required role', async () => {
+    const res = await request(appWith(route({ roles: ['promoter'] })))
+      .post('/things/e1?page=2')
+      .set(await asUser('u1', ['client']))
+      .send({ reason: 'x' });
+    expect(res.status).toBe(403);
+    expect(res.body.type).toBe('urn:group2:problem:forbidden-role');
+  });
+
+  it('lets a token with the required role through', async () => {
+    const res = await request(appWith(route({ roles: ['promoter'] })))
+      .post('/things/e1?page=2')
+      .set(await asUser('u1', ['client', 'promoter']))
+      .send({ reason: 'x' });
+    expect(res.status).toBe(200);
   });
 
   it('forbids a service not in the list', async () => {
@@ -127,7 +147,7 @@ describe('bind', () => {
   it('rejects an invalid body with the failing path', async () => {
     const res = await request(appWith(route('caller')))
       .post('/things/e1?page=2')
-      .set('X-User-Id', 'u1')
+      .set(await asUser('u1'))
       .send({});
     expect(res.status).toBe(400);
     expect(res.body.errors[0].path).toBe('body.reason');
@@ -136,7 +156,7 @@ describe('bind', () => {
   it('passes parsed input to the handler', async () => {
     const res = await request(appWith(route('user')))
       .post('/things/e1?page=2')
-      .set('X-User-Id', 'u1')
+      .set(await asUser('u1'))
       .send({ reason: 'why' });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ eventId: 'e1', page: 2, reason: 'why' });

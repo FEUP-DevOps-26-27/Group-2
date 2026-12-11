@@ -30,7 +30,7 @@ export const requestPlacesRoute = defineRoute({
   description:
     'Asks Places (Group 5) for venues free on the event days (Europe/Lisbon) with capacity >= maxTickets, optionally in one city. Owner only, DRAFT only.',
   tags: ['Events'],
-  auth: 'user',
+  auth: { roles: ['promoter'] },
   callsOtherServices: true,
   request: {
     params: eventParams,
@@ -39,8 +39,10 @@ export const requestPlacesRoute = defineRoute({
   responses: {
     200: jsonResponse(z.array(placeOptionSchema), 'The eligible places (possibly empty).'),
     400: problemResponse('Invalid event id or query.'),
-    401: problemResponse('Missing X-User-Id.'),
-    403: problemResponse('The caller does not own the event.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
     404: problemResponse('The event does not exist.'),
     409: problemResponse('The event is not a DRAFT.'),
     503: problemResponse('Places is unavailable.'),
@@ -55,7 +57,7 @@ export const bookPlaceRoute = defineRoute({
   description:
     'Books the place with Places (Group 5) for the event days. Replaces a previous booking (Rebooking). Owner only, DRAFT only. 409 if the place holds fewer people than maxTickets or Places refuses with a conflict.',
   tags: ['Events'],
-  auth: 'user',
+  auth: { roles: ['promoter'] },
   callsOtherServices: true,
   request: {
     params: eventParams,
@@ -64,8 +66,10 @@ export const bookPlaceRoute = defineRoute({
   responses: {
     200: jsonResponse(bookedPlaceSchema, 'The event now holds this place and booking.'),
     400: problemResponse('Invalid event id or body.'),
-    401: problemResponse('Missing X-User-Id.'),
-    403: problemResponse('The caller does not own the event.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
     404: problemResponse('The event does not exist.'),
     409: problemResponse(
       'The event is not a DRAFT, capacity is below maxTickets, the days are taken, or the event was changed concurrently.',

@@ -1,6 +1,6 @@
 # 0004. Security model: trust the Gateway's identity headers, enforce caller rules per route
 
-- **Status:** Accepted
+- **Status:** Superseded by [0010](0010-verify-jwt-in-service-internal-listener.md) (2026-12-11): the Gateway forwards to our public URL, so the headers can be forged.
 - **Date:** 2026-12-05
 
 ## Context

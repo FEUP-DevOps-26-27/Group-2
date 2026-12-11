@@ -172,7 +172,7 @@ export class Event {
     return EventLifecycle.isFinal(this._status);
   }
 
-  /** "Owner" means event.promoterId equals the X-User-Id sent by the Gateway (spec §2). */
+  /** "Owner" means event.promoterId equals the user id (`sub`) of the verified token (spec §2). */
   isOwnedBy(userId: string | undefined): boolean {
     return userId !== undefined && userId === this.promoterId;
   }

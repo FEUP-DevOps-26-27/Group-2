@@ -1,6 +1,6 @@
 # mocks
 
-One Express process that fakes Groups 5 (Places), 3 (Tickets) and 1 (Reviews) for local development, Compose and
+One Express process that fakes Groups 5 (Places), 3 (Tickets), 1 (Reviews) and 4 (Users tokens) for local development, Compose and
 tests. Never deployed. State is in memory and resets on restart. The wire shapes are the other side of the
 clients in `services/event-service/src/adapters/clients/`.
 
@@ -27,6 +27,7 @@ REVIEWS_API_URL=http://localhost:4000/reviews
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Places `/places`   | `GET /venues?city=&minCapacity=` (dates ignored), `GET /venues/{id}`, `POST /bookings`, `DELETE /bookings/{id}`, `GET /bookings?eventId=` |
 | Tickets `/tickets` | `GET /ticketing/events/{eventId}/sales` (`taken` is 0 by default), `PUT /__mock/tickets-taken/{eventId}` with `{ "taken": 10 }`           |
+| Users `/users`     | `GET /.well-known/jwks.json`, `POST /token` with `{ "sub"?: uuid, "roles": ["promoter"] }` (see below)                                    |
 | Reviews `/reviews` | `GET /api/v1/ratings/events/{eventId}` (always 4.2 from 2 reviews), `GET /api/v1/reviews?eventId=&target=EVENT` (the 2 reviews)           |
 
 The shapes are those of the other groups' published APIs: Places venues are full `Venue` objects (the unrated one has no
@@ -44,6 +45,21 @@ Seeded venues:
 Refusals are `application/problem+json` with type `/problems/<code>`: 409 `event-already-booked`, 409 `days-taken`,
 422 `unknown-venue`, 422 `unknown-booking`, 400 `invalid-body` (for example no `promoterId`). `DELETE /bookings/{id}`
 answers 204, 404 for an unknown booking and 409 `booking-ended` when the booking's `lastDay` is before today.
+
+## Tokens (stand-in for Group 4's Users)
+
+The event service verifies the JWT of Users, so locally the mocks play the issuer: `GET /users/.well-known/jwks.json`
+publishes the public key and `POST /users/token` signs a token with `{ "sub": "<uuid, random by default>", "roles": [...] }`
+(each role one of `client`, `promoter`, `venue-manager`, `admin`). The answer has the shape of Users' login:
+`{ "access_token", "token_type": "Bearer", "expires_in": 3600 }`.
+
+```bash
+curl -X POST localhost:4000/users/token -H 'content-type: application/json' -d '{"roles":["client","promoter"]}'
+```
+
+The issuer (`iss`) is `MOCK_JWT_ISSUER`, default `http://mocks:4000/users`: set the event service's `JWT_ISSUER` to the same
+value (Compose does). The key pair is generated when the process starts, so tokens stop verifying after a restart of the
+container. Anyone can ask for any role: this exists for local runs and demos only.
 
 ## Cancel a booking (end-to-end demo)
 

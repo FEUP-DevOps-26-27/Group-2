@@ -10,6 +10,7 @@ import { HEADER_DESCRIPTIONS } from './openapi-components.js';
 import {
   problemResponse,
   toOpenApiPath,
+  isServiceOnly,
   type ResponseSpec,
   type RouteAuth,
   type RouteDefinition,
@@ -21,13 +22,13 @@ export interface ApiInfo {
   description?: string;
 }
 
-/** The Gateway identity headers (ADR 0004), referenced by each operation's `security`. */
+/** How callers authenticate, referenced by each operation's `security` (ADR 0010). */
 export const SECURITY_SCHEMES = {
-  userId: {
-    type: 'apiKey',
-    in: 'header',
-    name: 'X-User-Id',
-    description: HEADER_DESCRIPTIONS.userId,
+  bearerAuth: {
+    type: 'http',
+    scheme: 'bearer',
+    bearerFormat: 'JWT',
+    description: HEADER_DESCRIPTIONS.bearer,
   },
   serviceName: {
     type: 'apiKey',
@@ -41,10 +42,16 @@ type SecurityRequirement = Partial<Record<keyof typeof SECURITY_SCHEMES, string[
 
 function security(auth: RouteAuth): SecurityRequirement[] {
   if (auth === 'public') return [];
-  if (auth === 'user') return [{ userId: [] }];
-  if (auth === 'caller') return [{ userId: [] }, { serviceName: [] }];
+  if (auth === 'user') return [{ bearerAuth: [] }];
+  if (auth === 'caller') return [{ bearerAuth: [] }, { serviceName: [] }];
+  if ('roles' in auth) return [{ bearerAuth: [] }];
   return [{ serviceName: [] }];
 }
+
+const requiredRolesText = (roles: readonly string[]): string =>
+  roles.length === 1
+    ? `Requires the role: ${roles[0]}.`
+    : `Requires one of the roles: ${roles.join(', ')}.`;
 
 /** Shared `components.parameters.RequestId` (optional request header). */
 const requestIdParam = z
@@ -77,8 +84,20 @@ function autoResponses(def: RouteDefinition): Record<number, ResponseSpec> {
   if (request && (request.body || request.params || request.query)) {
     auto[400] = problemResponse('The request is invalid.');
   }
-  if (auth !== 'public') auto[401] = problemResponse('The caller is not authenticated.');
-  if (typeof auth === 'object') auto[403] = problemResponse('The calling service is not allowed.');
+  if (auth !== 'public') {
+    auto[401] = problemResponse(
+      isServiceOnly(auth)
+        ? 'The service name is missing.'
+        : 'The bearer token is missing or invalid.',
+    );
+  }
+  if (typeof auth === 'object') {
+    auto[403] = problemResponse(
+      'roles' in auth
+        ? `The token lacks the required role: ${auth.roles.join(', ')}.`
+        : 'The calling service is not allowed.',
+    );
+  }
   if (def.callsOtherServices) auto[503] = problemResponse('A dependency is unavailable.');
   auto[500] = problemResponse('Unexpected error.');
   return auto;
@@ -87,12 +106,14 @@ function autoResponses(def: RouteDefinition): Record<number, ResponseSpec> {
 function operationDescription(def: RouteDefinition): string | undefined {
   const { auth } = def;
   if (typeof auth !== 'object') return def.description;
-  const allowed = `Callable only by the services: ${auth.services.join(', ')} (\`X-Service-Name\`).`;
+  const note = isServiceOnly(auth)
+    ? `Internal: callable only by the services: ${auth.services.join(', ')} (\`X-Service-Name\`, internal listener only).`
+    : requiredRolesText(auth.roles);
   return def.description
     ? `${def.description}
 
-${allowed}`
-    : allowed;
+${note}`
+    : note;
 }
 
 function toOperation(def: RouteDefinition): ZodOpenApiOperationObject {
@@ -108,7 +129,12 @@ function toOperation(def: RouteDefinition): ZodOpenApiOperationObject {
     ...(description ? { description } : {}),
     tags: [...def.tags],
     security: security(def.auth),
-    ...(typeof def.auth === 'object' ? { 'x-allowed-services': [...def.auth.services] } : {}),
+    ...(isServiceOnly(def.auth)
+      ? { 'x-allowed-services': [...def.auth.services], 'x-internal': true }
+      : {}),
+    ...(typeof def.auth === 'object' && 'roles' in def.auth
+      ? { 'x-required-roles': [...def.auth.roles] }
+      : {}),
     requestParams: {
       ...(params ? { path: params } : {}),
       ...(query ? { query } : {}),
