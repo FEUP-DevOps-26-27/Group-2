@@ -623,8 +623,8 @@ how slow are they?''
         and \code{event-worker};
   \item \repo{observability/prometheus/prometheus.yml}: Prometheus scrapes both every 5\,s;
   \item \repo{observability/grafana/dashboards/event-service.json}: the provisioned dashboard. It has rows for
-        HTTP (request rate and p95 latency by route, error rate as 4xx and 5xx), resilience (breaker state,
-        dependency calls, fallbacks), messaging (outbox, consumption), the process (event loop lag, memory),
+        HTTP (request rate and p95 latency by route, error rate as 4xx and 5xx), resilience (breaker state as
+        the worst state of each interval, breaker openings, dependency calls, fallbacks), messaging (outbox, consumption), the process (event loop lag, memory),
         traces (requests that failed, requests slower than 1\,s; a click opens the trace) and logs (all, and
         only errors and warnings).
 \end{itemize}
@@ -641,6 +641,7 @@ Metric & Type & Meaning \\
 \code{http_request_duration_seconds} & Histogram & Latency per route, used for p95. \\
 \code{dependency_calls_total{dependency, outcome}} & Counter & Outbound calls by result. \\
 \code{circuit_breaker_state{dependency}} & Gauge & 0 closed, 1 half-open, 2 open. \\
+\code{circuit_breaker_opened_total{dependency}} & Counter & Times the breaker opened; unlike the gauge, an opening shorter than a scrape is never missed. \\
 \code{fallbacks_total{dependency, fallback}} & Counter & Fallbacks served (Section~\ref{sec:fallback}). \\
 \code{outbox_pending_messages}, \code{outbox_publish_total} & Gauge, Counter & Outbox backlog and relay
 results. \\

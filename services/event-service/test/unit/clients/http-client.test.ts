@@ -223,6 +223,7 @@ describe('ResilientHttpClient', () => {
       newClient(baseUrl, 1_000, silent, metrics);
       const text = await body(metrics);
       expect(text).toContain('circuit_breaker_state{dependency="places"} 0');
+      expect(text).toContain('circuit_breaker_opened_total{dependency="places"} 0');
       for (const outcome of ['success', 'failure', 'rejected']) {
         expect(text).toContain(
           `dependency_calls_total{dependency="places",outcome="${outcome}"} 0`,
@@ -249,6 +250,7 @@ describe('ResilientHttpClient', () => {
       await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
       await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
       expect(await body(metrics)).toContain('circuit_breaker_state{dependency="places"} 2');
+      expect(await body(metrics)).toContain('circuit_breaker_opened_total{dependency="places"} 1');
       await client.request({ method: 'GET', path: '/x' }).catch(() => undefined);
       expect(await body(metrics)).toContain(
         'dependency_calls_total{dependency="places",outcome="rejected"} 1',
