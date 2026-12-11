@@ -1,6 +1,10 @@
 import express, { type Express } from 'express';
 import type { Logger } from '../../shared/logger.js';
-import { identify } from './auth.js';
+import type { ServiceMetrics } from '../observability/metrics.js';
+import { buildOpenApiDocument } from './openapi-document.js';
+import { apiRoutes, PROMOTER_SERVICE_API_INFO } from './routes/index.js';
+import { platformRoutes } from './routes/platform.routes.js';
+import { identify, rejectAllTokens, type Listener, type TokenVerifier } from './auth.js';
 import { errorHandler, notFoundHandler } from './problem.js';
 import { requestId } from './request-id.js';
 
@@ -12,24 +16,37 @@ export interface ReadinessCheck {
 export interface AppDeps {
   logger: Logger;
   readinessChecks?: ReadinessCheck[];
+  verifier?: TokenVerifier;
+  listener?: Listener;
+  /** When given, every request is recorded and `GET /metrics` is served. */
+  metrics?: ServiceMetrics;
   /** Extension point: mount feature routers here (called before the 404/error handlers). */
   registerRoutes?: (app: Express) => void;
 }
 
 export function createApp(deps: AppDeps): Express {
-  const { logger, readinessChecks = [], registerRoutes } = deps;
+  const {
+    logger,
+    readinessChecks = [],
+    verifier = rejectAllTokens,
+    listener = 'public',
+    metrics,
+    registerRoutes,
+  } = deps;
   const app = express();
   app.disable('x-powered-by');
 
   app.use(requestId);
   app.use(express.json());
-  app.use(identify);
+  app.use(identify({ verifier, listener, logger }));
   app.use((req, res, next) => {
     const log = logger.child({ requestId: res.locals.requestId as string });
     res.locals.logger = log;
     const start = process.hrtime.bigint();
     res.on('finish', () => {
       const ms = Number(process.hrtime.bigint() - start) / 1e6;
+      const route = req.route?.path ? `${req.baseUrl}${String(req.route.path)}` : req.path;
+      metrics?.observeHttpRequest(req.method, route, res.statusCode, ms / 1000);
       log.info({ method: req.method, url: req.originalUrl, status: res.statusCode, ms }, 'request');
     });
     next();
@@ -57,6 +74,21 @@ export function createApp(deps: AppDeps): Express {
       return;
     }
     res.json({ status: 'ok', checks });
+  });
+
+  if (metrics) {
+    app.get('/metrics', async (_req, res) => {
+      const { contentType, body } = await metrics.render();
+      res.set('Content-Type', contentType).send(body);
+    });
+  }
+
+  const openApiDocument = buildOpenApiDocument(
+    [...platformRoutes, ...apiRoutes],
+    PROMOTER_SERVICE_API_INFO,
+  );
+  app.get('/openapi.json', (_req, res) => {
+    res.json(openApiDocument);
   });
 
   // Mount feature routers here (e.g. app.use('/promoters', promotersRouter)).

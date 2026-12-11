@@ -16,7 +16,9 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: 3001
+      INTERNAL_PORT: 3004
       DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
+      JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
     depends_on:
       promoter-migrate:
         condition: service_completed_successfully
@@ -50,7 +52,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${PROMOTER_DB_NAME:-promoter}
-      NODE_ENV: ${NODE_ENV:-development}
     volumes:
       - promoter-db-data:/var/lib/postgresql/data
     healthcheck:

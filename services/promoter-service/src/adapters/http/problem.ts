@@ -113,3 +113,5 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
     });
   };
 }
+
+export const problemType = (code: string): string => `urn:problem-type:${code}`;

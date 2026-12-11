@@ -1,0 +1,536 @@
+openapi: 3.1.0
+info:
+  title: Promoter Service API
+  version: 0.1.0
+  description: Manages promoter registration, profiles, and tax IDs.
+servers:
+  - url: /
+    description: Behind the Group 4 API Gateway
+paths:
+  /health/live:
+    get:
+      operationId: getLive
+      summary: Liveness probe
+      tags:
+        - Platform
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The process is alive.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                required:
+                  - status
+                additionalProperties: false
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /health/ready:
+    get:
+      operationId: getReady
+      summary: Readiness probe
+      tags:
+        - Platform
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Every readiness check passed.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                      - unavailable
+                  checks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        status:
+                          type: string
+                          enum:
+                            - ok
+                            - failed
+                        error:
+                          type: string
+                      required:
+                        - name
+                        - status
+                      additionalProperties: false
+                required:
+                  - status
+                  - checks
+                additionalProperties: false
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: At least one readiness check failed.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                      - unavailable
+                  checks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        status:
+                          type: string
+                          enum:
+                            - ok
+                            - failed
+                        error:
+                          type: string
+                      required:
+                        - name
+                        - status
+                      additionalProperties: false
+                required:
+                  - status
+                  - checks
+                additionalProperties: false
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Prometheus metrics
+      tags:
+        - Platform
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Metrics in the Prometheus exposition format.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            text/plain:
+              schema:
+                type: string
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /openapi.json:
+    get:
+      operationId: getOpenApiDocument
+      summary: OpenAPI document of this service
+      tags:
+        - Platform
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The OpenAPI 3.1 document.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                propertyNames:
+                  type: string
+                additionalProperties: {}
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /promoters:
+    post:
+      operationId: registerPromoter
+      summary: Register the authenticated user as a promoter
+      tags:
+        - Promoters
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                taxId:
+                  type: string
+                contactEmail:
+                  type: string
+              required:
+                - taxId
+                - contactEmail
+      responses:
+        "201":
+          description:
+            def:
+              type: object
+              shape:
+                promoterId:
+                  def:
+                    type: string
+                  type: string
+                taxId:
+                  def:
+                    type: string
+                  type: string
+                contactEmail:
+                  def:
+                    type: string
+                  type: string
+            type: object
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: Promoter registered
+        "400":
+          description: The request is invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The bearer token is missing or invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /promoters/me:
+    put:
+      operationId: updatePromoterProfile
+      summary: Update the authenticated promoter profile
+      tags:
+        - Promoters
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                taxId:
+                  type: string
+                contactEmail:
+                  type: string
+              required:
+                - taxId
+                - contactEmail
+      responses:
+        "200":
+          description:
+            def:
+              type: object
+              shape:
+                promoterId:
+                  def:
+                    type: string
+                  type: string
+                taxId:
+                  def:
+                    type: string
+                  type: string
+                contactEmail:
+                  def:
+                    type: string
+                  type: string
+            type: object
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: Promoter profile updated
+        "400":
+          description: The request is invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The bearer token is missing or invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /promoters/{promoterId}:
+    get:
+      operationId: getPromoterProfile
+      summary: Get a promoter public contact email
+      tags:
+        - Promoters
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: promoterId
+          schema:
+            type: string
+            minLength: 1
+          required: true
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description:
+            def:
+              type: object
+              shape:
+                contactEmail:
+                  def:
+                    type: string
+                  type: string
+            type: object
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: Promoter contact email
+        "400":
+          description: The request is invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The bearer token is missing or invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /promoters/{promoterId}/tax-id:
+    get:
+      operationId: getTaxId
+      summary: Get a promoter tax ID (owner or internal service)
+      tags:
+        - Promoters
+      security:
+        - bearerAuth: []
+        - serviceName: []
+      parameters:
+        - in: path
+          name: promoterId
+          schema:
+            type: string
+            minLength: 1
+          required: true
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description:
+            def:
+              type: object
+              shape:
+                taxId:
+                  def:
+                    type: string
+                  type: string
+            type: object
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: Promoter tax ID
+        "400":
+          description: The request is invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The bearer token is missing or invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+components:
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        detail:
+          type: string
+        instance:
+          type: string
+        requestId:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+      required:
+        - type
+        - title
+        - status
+        - instance
+      additionalProperties: false
+    FieldError:
+      type: object
+      properties:
+        path:
+          type: string
+          example: body.title
+        message:
+          type: string
+          example: "Too small: expected string to have >=1 characters"
+      required:
+        - path
+        - message
+      additionalProperties: false
+  headers:
+    RequestId:
+      description: Correlation id of the request; generated when the caller does not send one.
+      required: true
+      schema:
+        type: string
+  parameters:
+    RequestId:
+      in: header
+      name: X-Request-Id
+      schema:
+        type: string
+      description: Correlation id of the request; generated when the caller does not send one.
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "RS256 token issued by Group 4's Users service, verified by this service: signature (JWKS of the issuer), `iss`, `aud` (`dcn-event-platform`) and `exp`. The roles come from its `roles` claim."
+    serviceName:
+      type: apiKey
+      in: header
+      name: X-Service-Name
+      description: Name of the calling service (for example `tickets`). Accepted only on the internal listener, which is not reachable from the internet; ignored on the public one.

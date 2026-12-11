@@ -2,13 +2,23 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { RegisterPromoter } from '../../application/commands/register-promoter.js';
 import type { UpdatePromoterProfile } from '../../application/commands/update-promoter-profile.js';
+import type { GetPromoterProfile } from '../../application/queries/get-promoter-profile.js';
+import type { GetTaxId } from '../../application/queries/get-tax-id.js';
 import { identity, requireUser } from './auth.js';
 import { input, validate } from './validate.js';
 
 export interface PromotersRouterDeps {
   registerPromoter: RegisterPromoter;
   updatePromoterProfile: UpdatePromoterProfile;
+  getPromoterProfile: GetPromoterProfile;
+  getTaxId: GetTaxId;
 }
+
+const promoterIdParamsSchema = z.object({
+  promoterId: z.string().trim().min(1),
+});
+
+type PromoterIdParams = z.infer<typeof promoterIdParamsSchema>;
 
 const profileBodySchema = z.object({
   taxId: z.string(),
@@ -19,7 +29,7 @@ type ProfileBody = z.infer<typeof profileBodySchema>;
 
 export function createPromotersRouter(deps: PromotersRouterDeps): Router {
   const router = Router();
-  const { registerPromoter, updatePromoterProfile } = deps;
+  const { registerPromoter, updatePromoterProfile, getPromoterProfile, getTaxId } = deps;
 
   router.post(
     '/',
@@ -58,6 +68,37 @@ export function createPromotersRouter(deps: PromotersRouterDeps): Router {
           contactEmail,
         });
 
+        res.status(200).json(result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/:promoterId',
+    requireUser,
+    validate({ params: promoterIdParamsSchema }),
+    async (_req, res, next) => {
+      try {
+        const { promoterId } = input<unknown, PromoterIdParams>(res).params;
+        const result = await getPromoterProfile.execute({ promoterId });
+        res.status(200).json(result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/:promoterId/tax-id',
+    requireUser,
+    validate({ params: promoterIdParamsSchema }),
+    async (_req, res, next) => {
+      try {
+        const callerId = identity(res).userId!;
+        const { promoterId } = input<unknown, PromoterIdParams>(res).params;
+        const result = await getTaxId.execute({ callerId, promoterId });
         res.status(200).json(result);
       } catch (err) {
         next(err);
