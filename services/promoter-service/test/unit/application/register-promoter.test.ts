@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryPromoterRepository } from '../../../src/adapters/db/in-memory-promoter-repository.js';
+import type { PromoterRepository } from '../../../src/application/ports/promoter-repository.js';
+import type { Promoter } from '../../../src/domain/promoter.js';
 import { RegisterPromoter } from '../../../src/application/commands/register-promoter.js';
 import {
   AlreadyPromoterError,
@@ -8,9 +9,27 @@ import {
   TaxIdAlreadyRegisteredError,
 } from '../../../src/domain/errors.js';
 
+function createStubRepo(): PromoterRepository {
+  const byId = new Map<string, Promoter>();
+  return {
+    async findById(promoterId) {
+      return byId.get(promoterId) ?? null;
+    },
+    async findByTaxId(taxId) {
+      for (const p of byId.values()) {
+        if (p.taxId.value === taxId) return p;
+      }
+      return null;
+    },
+    async save(promoter) {
+      byId.set(promoter.promoterId, promoter);
+    },
+  };
+}
+
 describe('RegisterPromoter', () => {
   it('registers a new promoter and returns promoterId equal to userId', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     const useCase = new RegisterPromoter(repo);
 
     const result = await useCase.execute({
@@ -28,7 +47,7 @@ describe('RegisterPromoter', () => {
   });
 
   it('rejects an invalid NIF', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     const useCase = new RegisterPromoter(repo);
 
     await expect(
@@ -41,7 +60,7 @@ describe('RegisterPromoter', () => {
   });
 
   it('rejects an invalid contact email', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     const useCase = new RegisterPromoter(repo);
 
     await expect(
@@ -54,7 +73,7 @@ describe('RegisterPromoter', () => {
   });
 
   it('rejects when the user is already a promoter', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     const useCase = new RegisterPromoter(repo);
 
     await useCase.execute({
@@ -73,7 +92,7 @@ describe('RegisterPromoter', () => {
   });
 
   it('rejects when the NIF is already registered by another promoter', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     const useCase = new RegisterPromoter(repo);
 
     await useCase.execute({

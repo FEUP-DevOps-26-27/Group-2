@@ -1,78 +1,69 @@
-import { Router, type Request } from 'express';
+import { Router } from 'express';
+import { z } from 'zod';
 import type { RegisterPromoter } from '../../application/commands/register-promoter.js';
 import type { UpdatePromoterProfile } from '../../application/commands/update-promoter-profile.js';
-import { HttpProblem } from './problem.js';
+import { identity, requireUser } from './auth.js';
+import { input, validate } from './validate.js';
 
 export interface PromotersRouterDeps {
   registerPromoter: RegisterPromoter;
   updatePromoterProfile: UpdatePromoterProfile;
 }
 
-function requireUserId(req: Request): string {
-  const userId = req.header('x-user-id')?.trim();
-  if (!userId) {
-    throw new HttpProblem({
-      status: 401,
-      title: 'Unauthorized',
-      detail: 'Missing X-User-Id header',
-    });
-  }
-  return userId;
-}
+const profileBodySchema = z.object({
+  taxId: z.string(),
+  contactEmail: z.string(),
+});
 
-function parseProfileBody(req: Request): { taxId: string; contactEmail: string } {
-  const body = req.body as Record<string, unknown> | undefined;
-  const taxId = body?.taxId;
-  const contactEmail = body?.contactEmail;
-
-  if (typeof taxId !== 'string' || typeof contactEmail !== 'string') {
-    throw new HttpProblem({
-      status: 400,
-      title: 'Bad Request',
-      detail: 'taxId and contactEmail must be provided as strings',
-    });
-  }
-
-  return { taxId, contactEmail };
-}
+type ProfileBody = z.infer<typeof profileBodySchema>;
 
 export function createPromotersRouter(deps: PromotersRouterDeps): Router {
   const router = Router();
   const { registerPromoter, updatePromoterProfile } = deps;
 
-  router.post('/', async (req, res, next) => {
-    try {
-      const userId = requireUserId(req);
-      const { taxId, contactEmail } = parseProfileBody(req);
+  router.post(
+    '/',
+    requireUser,
+    validate({ body: profileBodySchema }),
+    async (_req, res, next) => {
+      try {
+        const userId = identity(res).userId!;
+        const { taxId, contactEmail } = input<ProfileBody>(res).body;
 
-      const result = await registerPromoter.execute({
-        userId,
-        taxId,
-        contactEmail,
-      });
+        const result = await registerPromoter.execute({
+          userId,
+          taxId,
+          contactEmail,
+        });
 
-      res.status(201).json(result);
-    } catch (err) {
-      next(err);
-    }
-  });
+        res.status(201).json(result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
-  router.put('/me', async (req, res, next) => {
-    try {
-      const userId = requireUserId(req);
-      const { taxId, contactEmail } = parseProfileBody(req);
+  router.put(
+    '/me',
+    requireUser,
+    validate({ body: profileBodySchema }),
+    async (_req, res, next) => {
+      try {
+        const userId = identity(res).userId!;
+        const { taxId, contactEmail } = input<ProfileBody>(res).body;
 
-      const result = await updatePromoterProfile.execute({
-        userId,
-        taxId,
-        contactEmail,
-      });
+        const result = await updatePromoterProfile.execute({
+          userId,
+          taxId,
+          contactEmail,
+        });
 
-      res.status(200).json(result);
-    } catch (err) {
-      next(err);
-    }
-  });
+        res.status(200).json(result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   return router;
 }

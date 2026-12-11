@@ -1,5 +1,6 @@
 import express, { type Express } from 'express';
 import type { Logger } from '../../shared/logger.js';
+import { identify } from './auth.js';
 import { errorHandler, notFoundHandler } from './problem.js';
 import { requestId } from './request-id.js';
 
@@ -22,6 +23,7 @@ export function createApp(deps: AppDeps): Express {
 
   app.use(requestId);
   app.use(express.json());
+  app.use(identify);
   app.use((req, res, next) => {
     const log = logger.child({ requestId: res.locals.requestId as string });
     res.locals.logger = log;

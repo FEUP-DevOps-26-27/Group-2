@@ -1,17 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryPromoterRepository } from '../../../src/adapters/db/in-memory-promoter-repository.js';
+import type { PromoterRepository } from '../../../src/application/ports/promoter-repository.js';
+import type { Promoter } from '../../../src/domain/promoter.js';
 import { RegisterPromoter } from '../../../src/application/commands/register-promoter.js';
 import { UpdatePromoterProfile } from '../../../src/application/commands/update-promoter-profile.js';
 import {
   InvalidContactEmailError,
   InvalidTaxIdError,
-  PromoterNotFoundError,
+  NotAPromoterError,
   TaxIdAlreadyRegisteredError,
 } from '../../../src/domain/errors.js';
 
+function createStubRepo(): PromoterRepository {
+  const byId = new Map<string, Promoter>();
+  return {
+    async findById(promoterId) {
+      return byId.get(promoterId) ?? null;
+    },
+    async findByTaxId(taxId) {
+      for (const p of byId.values()) {
+        if (p.taxId.value === taxId) return p;
+      }
+      return null;
+    },
+    async save(promoter) {
+      byId.set(promoter.promoterId, promoter);
+    },
+  };
+}
+
 describe('UpdatePromoterProfile', () => {
   it('updates taxId and contactEmail for an existing promoter', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     await new RegisterPromoter(repo).execute({
       userId: 'user-123',
       taxId: '123456789',
@@ -37,7 +56,7 @@ describe('UpdatePromoterProfile', () => {
   });
 
   it('allows keeping the same taxId while updating contactEmail', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     await new RegisterPromoter(repo).execute({
       userId: 'user-123',
       taxId: '123456789',
@@ -59,7 +78,7 @@ describe('UpdatePromoterProfile', () => {
   });
 
   it('rejects when the user is not a promoter', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     const useCase = new UpdatePromoterProfile(repo);
 
     await expect(
@@ -68,11 +87,11 @@ describe('UpdatePromoterProfile', () => {
         taxId: '123456789',
         contactEmail: 'promoter@example.com',
       }),
-    ).rejects.toThrow(PromoterNotFoundError);
+    ).rejects.toThrow(NotAPromoterError);
   });
 
   it('rejects an invalid NIF', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     await new RegisterPromoter(repo).execute({
       userId: 'user-123',
       taxId: '123456789',
@@ -90,7 +109,7 @@ describe('UpdatePromoterProfile', () => {
   });
 
   it('rejects an invalid contact email', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     await new RegisterPromoter(repo).execute({
       userId: 'user-123',
       taxId: '123456789',
@@ -108,7 +127,7 @@ describe('UpdatePromoterProfile', () => {
   });
 
   it('rejects when the new NIF is already registered by another promoter', async () => {
-    const repo = new InMemoryPromoterRepository();
+    const repo = createStubRepo();
     const register = new RegisterPromoter(repo);
     await register.execute({
       userId: 'user-123',

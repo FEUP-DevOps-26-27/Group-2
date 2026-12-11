@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { InMemoryPromoterRepository } from '../../src/adapters/db/in-memory-promoter-repository.js';
+import type { PromoterRepository } from '../../src/application/ports/promoter-repository.js';
+import type { Promoter } from '../../src/domain/promoter.js';
 import { createApp } from '../../src/adapters/http/app.js';
 import { createPromotersRouter } from '../../src/adapters/http/promoters-router.js';
 import { RegisterPromoter } from '../../src/application/commands/register-promoter.js';
@@ -9,7 +10,21 @@ import { createLogger } from '../../src/shared/logger.js';
 
 function buildTestApp() {
   const logger = createLogger({ LOG_LEVEL: 'silent', NODE_ENV: 'test' });
-  const promoterRepository = new InMemoryPromoterRepository();
+  const byId = new Map<string, Promoter>();
+  const promoterRepository: PromoterRepository = {
+    async findById(promoterId) {
+      return byId.get(promoterId) ?? null;
+    },
+    async findByTaxId(taxId) {
+      for (const p of byId.values()) {
+        if (p.taxId.value === taxId) return p;
+      }
+      return null;
+    },
+    async save(promoter) {
+      byId.set(promoter.promoterId, promoter);
+    },
+  };
   const registerPromoter = new RegisterPromoter(promoterRepository);
   const updatePromoterProfile = new UpdatePromoterProfile(promoterRepository);
 
@@ -158,7 +173,7 @@ describe('PUT /promoters/me', () => {
     });
   });
 
-  it('returns 404 problem+json when user is not a promoter', async () => {
+  it('returns 403 problem+json when user is not a promoter', async () => {
     const app = buildTestApp();
 
     const res = await request(app)
@@ -166,12 +181,12 @@ describe('PUT /promoters/me', () => {
       .set('X-User-Id', 'non-promoter')
       .send({ taxId: '123456789', contactEmail: 'promoter@example.com' });
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(403);
     expect(res.headers['content-type']).toContain('application/problem+json');
     expect(res.body).toMatchObject({
-      type: 'urn:problem-type:promoter-not-found',
-      status: 404,
-      title: 'Not Found',
+      type: 'urn:problem-type:not-a-promoter',
+      status: 403,
+      title: 'Forbidden',
       instance: '/promoters/me',
     });
   });

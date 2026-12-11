@@ -1,4 +1,4 @@
-import { PromoterNotFoundError } from '../../domain/errors.js';
+import { NotAPromoterError } from '../../domain/errors.js';
 import { PromoterProfile } from '../../domain/promoter-profile.js';
 import type { PromoterRepository } from '../ports/promoter-repository.js';
 
@@ -35,7 +35,7 @@ export class UpdatePromoterProfile {
 
     const promoter = await this.repository.findById(input.userId);
     if (promoter === null) {
-      throw new PromoterNotFoundError(input.userId);
+      throw new NotAPromoterError();
     }
 
     const taxIdHolder = promoter.changesTaxId(profile)

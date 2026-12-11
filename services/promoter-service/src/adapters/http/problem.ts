@@ -3,11 +3,17 @@ import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'exp
 import { DomainError, type DomainErrorKind } from '../../domain/errors.js';
 import type { Logger } from '../../shared/logger.js';
 
+export interface FieldError {
+  path: string;
+  message: string;
+}
+
 export interface ProblemOptions {
   status: number;
   title: string;
   detail?: string | undefined;
   type?: string | undefined;
+  errors?: FieldError[] | undefined;
 }
 
 /** RFC 9457 problem details. Throw (or pass to next) from any route. */
@@ -16,6 +22,7 @@ export class HttpProblem extends Error implements ProblemOptions {
   readonly title: string;
   readonly detail?: string | undefined;
   readonly type?: string | undefined;
+  readonly errors?: FieldError[] | undefined;
 
   constructor(opts: ProblemOptions) {
     super(opts.detail ?? opts.title);
@@ -24,6 +31,7 @@ export class HttpProblem extends Error implements ProblemOptions {
     this.title = opts.title;
     this.detail = opts.detail;
     this.type = opts.type;
+    this.errors = opts.errors;
   }
 }
 
@@ -38,6 +46,7 @@ export function problem(req: Request, res: Response, opts: ProblemOptions): void
       detail: opts.detail,
       instance: req.originalUrl,
       requestId: res.locals.requestId as string | undefined,
+      ...(opts.errors ? { errors: opts.errors } : {}),
     });
 }
 
