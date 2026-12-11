@@ -198,11 +198,16 @@ paths:
     get:
       operationId: requestPlaces
       summary: Places the owner can book for a DRAFT event
-      description: Asks Places (Group 5) for venues free on the event days (Europe/Lisbon) with capacity >= maxTickets, optionally in one city. Owner only, DRAFT only.
+      description: |-
+        Asks Places (Group 5) for venues free on the event days (Europe/Lisbon) with capacity >= maxTickets, optionally in one city. Owner only, DRAFT only.
+
+        Requires the role: promoter.
       tags:
         - Events
       security:
-        - userId: []
+        - bearerAuth: []
+      x-required-roles:
+        - promoter
       parameters:
         - in: path
           name: eventId
@@ -262,7 +267,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "401":
-          description: Missing X-User-Id.
+          description: Missing or invalid bearer token.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -271,7 +276,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "403":
-          description: The caller does not own the event.
+          description: The token lacks the promoter role, or the caller does not own the event.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -319,11 +324,16 @@ paths:
     put:
       operationId: bookPlace
       summary: Book a place for a DRAFT event
-      description: Books the place with Places (Group 5) for the event days. Replaces a previous booking (Rebooking). Owner only, DRAFT only. 409 if the place holds fewer people than maxTickets or Places refuses with a conflict.
+      description: |-
+        Books the place with Places (Group 5) for the event days. Replaces a previous booking (Rebooking). Owner only, DRAFT only. 409 if the place holds fewer people than maxTickets or Places refuses with a conflict.
+
+        Requires the role: promoter.
       tags:
         - Events
       security:
-        - userId: []
+        - bearerAuth: []
+      x-required-roles:
+        - promoter
       parameters:
         - in: path
           name: eventId
@@ -384,7 +394,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "401":
-          description: Missing X-User-Id.
+          description: Missing or invalid bearer token.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -393,7 +403,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "403":
-          description: The caller does not own the event.
+          description: The token lacks the promoter role, or the caller does not own the event.
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -503,13 +513,13 @@ components:
         type: string
       description: Correlation id of the request; generated when the caller does not send one.
   securitySchemes:
-    userId:
-      type: apiKey
-      in: header
-      name: X-User-Id
-      description: "Identity of the end user, set by the Group 4 API Gateway after authenticating them. A trusted header, not a secret: the service must be reachable only through the Gateway (ADR 0004)."
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "RS256 token issued by Group 4's Users service, verified by this service: signature (JWKS of the issuer), `iss`, `aud` (`dcn-event-platform`) and `exp`. The roles come from its `roles` claim."
     serviceName:
       type: apiKey
       in: header
       name: X-Service-Name
-      description: "Name of the calling service, set by services calling this one. A trusted header, not a secret: the service must be reachable only through the Gateway (ADR 0004)."
+      description: Name of the calling service (for example `tickets`). Accepted only on the internal listener, which is not reachable from the internet; ignored on the public one.

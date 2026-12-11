@@ -30,7 +30,7 @@ export class EventNotFoundError extends DomainError {
   }
 }
 
-/** The caller is not the event's promoter (spec §2: event.promoterId == X-User-Id). */
+/** The caller is not the event's promoter (spec §2: event.promoterId == the user id). */
 export class NotEventOwnerError extends DomainError {
   constructor() {
     super('forbidden', 'not-event-owner', 'Only the promoter who owns the event can do this');

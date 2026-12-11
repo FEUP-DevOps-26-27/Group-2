@@ -100,7 +100,7 @@ describe('create (createEvent)', () => {
 });
 
 describe('ownership and visibility', () => {
-  it('checks the owner against X-User-Id', () => {
+  it('checks the owner against the user id', () => {
     const e = draft();
     expect(e.isOwnedBy(PROMOTER)).toBe(true);
     expect(e.isOwnedBy(undefined)).toBe(false);

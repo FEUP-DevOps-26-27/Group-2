@@ -1,11 +1,11 @@
 import express, { type Express, type Request, type Response } from 'express';
 import type { ServiceMetrics } from '../observability/metrics.js';
 import type { Logger } from '../../shared/logger.js';
-import { identify } from './auth.js';
+import { identify, rejectAllTokens, type Listener, type TokenVerifier } from './auth.js';
 import { errorHandler, notFoundHandler } from './problem.js';
 import { requestId } from './request-id.js';
 import { buildOpenApiDocument } from './openapi-document.js';
-import { bind, type BoundRoute, type RouteDefinition } from './route.js';
+import { bind, isServiceOnly, type BoundRoute, type RouteDefinition } from './route.js';
 import { apiRoutes, EVENT_SERVICE_API_INFO } from './routes/index.js';
 import {
   liveRoute,
@@ -31,6 +31,14 @@ export interface AppDeps {
   exposeErrors?: boolean;
   /** When given, every request is recorded and `GET /metrics` is served. */
   metrics?: ServiceMetrics;
+  /**
+   * Which listener this app serves. The public one (internet) accepts only bearer tokens and does
+   * not mount service-only routes; the internal one (private network) serves every route and also
+   * accepts `X-Service-Name`.
+   */
+  listener?: Listener;
+  /** Verifies bearer tokens. Without one every token is refused (the worker has no user routes). */
+  verifier?: TokenVerifier;
 }
 
 /**
@@ -73,6 +81,8 @@ export function createApp(deps: AppDeps): Express {
     documentedRoutes = apiRoutes,
     exposeErrors = false,
     metrics,
+    listener = 'public',
+    verifier = rejectAllTokens,
   } = deps;
   for (const { definition } of routes) {
     if (!documentedRoutes.includes(definition)) {
@@ -95,7 +105,6 @@ export function createApp(deps: AppDeps): Express {
   app.disable('x-powered-by');
 
   app.use(requestId);
-  app.use(identify);
   app.use(express.json());
   app.use((req, res, next) => {
     const log = logger.child({ requestId: res.locals['requestId'] as string });
@@ -111,6 +120,8 @@ export function createApp(deps: AppDeps): Express {
     });
     next();
   });
+  // After the request log, so a 401 for a bad token is logged and counted too.
+  app.use(identify({ verifier, listener, logger }));
 
   const platform: BoundRoute[] = [
     bind(liveRoute, (_input, res) => {
@@ -145,6 +156,7 @@ export function createApp(deps: AppDeps): Express {
   }
 
   for (const { definition, handler } of [...platform, ...routes]) {
+    if (listener === 'public' && isServiceOnly(definition.auth)) continue;
     app[definition.method](definition.path, ...handler);
   }
 

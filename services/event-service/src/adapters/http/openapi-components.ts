@@ -21,11 +21,10 @@ export const problemSchema = z
   })
   .meta({ id: 'Problem' });
 
-const TRUSTED =
-  'A trusted header, not a secret: the service must be reachable only through the Gateway (ADR 0004).';
-
-export const HEADER_DESCRIPTIONS: Record<'userId' | 'serviceName' | 'requestId', string> = {
-  userId: `Identity of the end user, set by the Group 4 API Gateway after authenticating them. ${TRUSTED}`,
-  serviceName: `Name of the calling service, set by services calling this one. ${TRUSTED}`,
+export const HEADER_DESCRIPTIONS: Record<'bearer' | 'serviceName' | 'requestId', string> = {
+  bearer:
+    "RS256 token issued by Group 4's Users service, verified by this service: signature (JWKS of the issuer), `iss`, `aud` (`dcn-event-platform`) and `exp`. The roles come from its `roles` claim.",
+  serviceName:
+    'Name of the calling service (for example `tickets`). Accepted only on the internal listener, which is not reachable from the internet; ignored on the public one.',
   requestId: 'Correlation id of the request; generated when the caller does not send one.',
 };

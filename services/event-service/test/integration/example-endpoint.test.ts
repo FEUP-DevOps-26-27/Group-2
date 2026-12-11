@@ -14,6 +14,7 @@ import { IntegrationEventMapper } from '../../src/application/integration-events
 import type { EventRepository, UnitOfWork } from '../../src/application/ports.js';
 import { EventNotFoundError } from '../../src/domain/errors.js';
 import { CancellationReason } from '../../src/domain/event-lifecycle.js';
+import { asUser, testVerifier } from '../support/auth.js';
 import { describeDb, testPrisma, truncateAll } from '../support/db.js';
 import { aDraft, anEvent } from '../support/events.js';
 
@@ -113,6 +114,7 @@ describeDb('example endpoint (pattern to copy)', () => {
       new ExampleCancelEvent(new PrismaUnitOfWork(prisma), new IntegrationEventMapper()),
     ),
     documentedRoutes: exampleDefinitions,
+    verifier: testVerifier,
   });
 
   beforeEach(() => truncateAll(prisma));
@@ -132,7 +134,7 @@ describeDb('example endpoint (pattern to copy)', () => {
     expect((await request(app).get(`/example/events/${draft.eventId}`)).status).toBe(404);
     const own = await request(app)
       .get(`/example/events/${draft.eventId}`)
-      .set('X-User-Id', 'owner');
+      .set(await asUser('owner'));
     expect(own.status).toBe(200);
   });
 
@@ -141,7 +143,7 @@ describeDb('example endpoint (pattern to copy)', () => {
     await repo.add(event);
     const res = await request(app)
       .post(`/example/events/${event.eventId}/cancel`)
-      .set('X-User-Id', 'owner')
+      .set(await asUser('owner'))
       .send({ reason: 'Artist ill' });
     expect(res.status).toBe(204);
     expect((await repo.findById(event.eventId))?.status).toBe('CANCELLED');
@@ -154,10 +156,20 @@ describeDb('example endpoint (pattern to copy)', () => {
     await repo.add(event);
     const url = `/example/events/${event.eventId}/cancel`;
     expect((await request(app).post(url).send({ reason: 'x' })).status).toBe(401);
-    const other = await request(app).post(url).set('X-User-Id', 'someone').send({ reason: 'x' });
+    const other = await request(app)
+      .post(url)
+      .set(await asUser('someone'))
+      .send({ reason: 'x' });
     expect(other.status).toBe(403);
     expect(other.body.type).toBe('urn:group2:problem:not-event-owner');
-    expect((await request(app).post(url).set('X-User-Id', 'owner').send({})).status).toBe(400);
+    expect(
+      (
+        await request(app)
+          .post(url)
+          .set(await asUser('owner'))
+          .send({})
+      ).status,
+    ).toBe(400);
     expect(await prisma.outboxMessage.count()).toBe(0);
   });
 });

@@ -11,10 +11,12 @@ import { RequestPlaces } from '../../../src/application/queries/request-places.j
 import { Venue } from '../../../src/domain/place.js';
 import { aDraft, anEvent } from '../../support/events.js';
 import { FakePlaces, InMemoryEvents, SilentLogger } from '../../support/fakes.js';
+import { asUser, testVerifier } from '../../support/auth.js';
 import { createApp } from '../../../src/adapters/http/app.js';
 import { eventsRouteDefinitions } from '../../../src/adapters/http/routes/events.routes.js';
 
-const OWNER = { 'X-User-Id': 'promoter-1' };
+const OWNER = await asUser('promoter-1');
+const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
 describe('events routes (requestPlaces, bookPlace)', () => {
@@ -45,6 +47,7 @@ describe('events routes (requestPlaces, bookPlace)', () => {
       logger: pino({ level: 'silent' }),
       routes,
       documentedRoutes: eventsRouteDefinitions,
+      verifier: testVerifier,
     });
   });
 
@@ -62,8 +65,13 @@ describe('events routes (requestPlaces, bookPlace)', () => {
       expect(places.searchCalls[0]?.city).toBe('Porto');
     });
 
-    it('401 without X-User-Id', async () => {
-      expect((await request(app).get(`/events/${draft.eventId}/places`)).status).toBe(401);
+    it('401 without a token, 403 for a client, then 200 for a promoter', async () => {
+      const url = `/events/${draft.eventId}/places`;
+      expect((await request(app).get(url)).status).toBe(401);
+      const client = await request(app).get(url).set(CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect((await request(app).get(url).set(OWNER)).status).toBe(200);
     });
 
     it('400 for an invalid event id', async () => {
@@ -73,7 +81,7 @@ describe('events routes (requestPlaces, bookPlace)', () => {
     it('403 for another user', async () => {
       const res = await request(app)
         .get(`/events/${draft.eventId}/places`)
-        .set('X-User-Id', 'someone');
+        .set(await asUser('someone'));
       expect(res.status).toBe(403);
     });
 
@@ -121,14 +129,28 @@ describe('events routes (requestPlaces, bookPlace)', () => {
       expect((await put(draft.eventId, {})).status).toBe(400);
     });
 
-    it('401 without X-User-Id', async () => {
-      expect((await put(draft.eventId, { placeId: VENUE_ID }, {})).status).toBe(401);
+    it('401 without a token, 403 for a client, then 200 for a promoter', async () => {
+      const body = { placeId: VENUE_ID };
+      expect((await put(draft.eventId, body, {})).status).toBe(401);
+      const client = await put(draft.eventId, body, CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect(places.bookCalls).toHaveLength(0);
+      expect((await put(draft.eventId, body)).status).toBe(200);
+    });
+
+    it('401 for an invalid token, whatever the roles it claims', async () => {
+      const res = await put(
+        draft.eventId,
+        { placeId: VENUE_ID },
+        { Authorization: 'Bearer x.y.z' },
+      );
+      expect(res.status).toBe(401);
+      expect(res.body.type).toBe('urn:group2:problem:invalid-token');
     });
 
     it('403 for another user', async () => {
-      expect((await put(draft.eventId, { placeId: VENUE_ID }, { 'X-User-Id': 'x' })).status).toBe(
-        403,
-      );
+      expect((await put(draft.eventId, { placeId: VENUE_ID }, await asUser('x'))).status).toBe(403);
     });
 
     it('404 for an unknown event', async () => {

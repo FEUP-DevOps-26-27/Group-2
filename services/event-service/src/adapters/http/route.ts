@@ -1,10 +1,21 @@
 import type { Request, RequestHandler, Response } from 'express';
 import type { z, ZodObject, ZodType } from 'zod';
-import { requireCaller, requireService, requireUser } from './auth.js';
+import type { Role } from '@group2/auth';
+import { requireCaller, requireRoles, requireService, requireUser } from './auth.js';
 import { problemSchema } from './openapi-components.js';
 import { input, validate } from './validate.js';
 
-export type RouteAuth = 'public' | 'user' | 'caller' | { services: readonly string[] };
+/**
+ * Who may call a route. `user`: any valid token. `caller`: a user token, or a service name on the
+ * internal listener. `roles`: a token holding at least one of them. `services`: only those services,
+ * mounted on the internal listener alone.
+ */
+export type RouteAuth =
+  'public' | 'user' | 'caller' | { roles: readonly Role[] } | { services: readonly string[] };
+
+/** Service-only routes are not mounted on the public listener (404 there). */
+export const isServiceOnly = (auth: RouteAuth): auth is { services: readonly string[] } =>
+  typeof auth === 'object' && 'services' in auth;
 
 export interface ResponseSpec<S extends ZodType = ZodType, M extends string = string> {
   description: string;
@@ -122,6 +133,7 @@ function guard(auth: RouteAuth): RequestHandler[] {
   if (auth === 'public') return [];
   if (auth === 'user') return [requireUser];
   if (auth === 'caller') return [requireCaller];
+  if ('roles' in auth) return [requireRoles(...auth.roles)];
   return [requireService(...auth.services)];
 }
 

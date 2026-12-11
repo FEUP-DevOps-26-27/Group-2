@@ -83,30 +83,36 @@ describe('buildOpenApiDocument', () => {
     expect(o.requestBody.content['application/json']).toBeDefined();
   });
 
-  it('declares the Gateway identity headers as apiKey security schemes', () => {
+  it('declares a bearer JWT scheme and the service-name header', () => {
     const doc = buildOpenApiDocument([getEvent], info);
     expect(doc.components?.securitySchemes).toEqual({
-      userId: expect.objectContaining({ type: 'apiKey', in: 'header', name: 'X-User-Id' }),
+      bearerAuth: expect.objectContaining({
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+      }),
       serviceName: expect.objectContaining({
         type: 'apiKey',
         in: 'header',
         name: 'X-Service-Name',
       }),
     });
-    const userId = doc.components?.securitySchemes?.['userId'] as Loose;
-    expect(userId.description).toMatch(/Gateway/);
-    expect(userId.description).toMatch(/ADR 0004/);
+    const bearer = doc.components?.securitySchemes?.['bearerAuth'] as Loose;
+    expect(bearer.description).toMatch(/Users/);
+    expect(bearer.description).toContain('dcn-event-platform');
+    const service = doc.components?.securitySchemes?.['serviceName'] as Loose;
+    expect(service.description).toMatch(/internal listener/);
   });
 
-  it('requires the userId scheme for user auth, with no duplicate header parameter', () => {
+  it('requires the bearer scheme for user auth, with no duplicate header parameter', () => {
     const o = op(buildOpenApiDocument([createEvent], info), '/events', 'post');
-    expect(o.security).toEqual([{ userId: [] }]);
+    expect(o.security).toEqual([{ bearerAuth: [] }]);
     expect(headerNames(o)).toEqual(['#/components/parameters/RequestId']);
   });
 
   it('accepts either scheme for caller auth', () => {
     const o = op(buildOpenApiDocument([base({ auth: 'caller' })], info), '/x', 'get');
-    expect(o.security).toEqual([{ userId: [] }, { serviceName: [] }]);
+    expect(o.security).toEqual([{ bearerAuth: [] }, { serviceName: [] }]);
     expect(headerNames(o)).toEqual(['#/components/parameters/RequestId']);
   });
 
@@ -120,8 +126,33 @@ describe('buildOpenApiDocument', () => {
     expect(o['x-allowed-services']).toEqual(['tickets', 'reviews']);
     expect(o.description).toMatch(/^Does x\./);
     expect(o.description).toContain('tickets, reviews');
+    expect(o['x-internal']).toBe(true);
+    expect(o.responses['401']).toBeDefined();
     expect(o.responses['403']).toBeDefined();
     expect(headerNames(o)).toEqual(['#/components/parameters/RequestId']);
+  });
+
+  it('requires the bearer scheme and documents the roles of a role route', () => {
+    const doc = buildOpenApiDocument(
+      [base({ description: 'Books it.', auth: { roles: ['promoter'] } })],
+      info,
+    );
+    const o = op(doc, '/x', 'get');
+    expect(o.security).toEqual([{ bearerAuth: [] }]);
+    expect(o['x-required-roles']).toEqual(['promoter']);
+    expect(o.description).toBe('Books it.\n\nRequires the role: promoter.');
+    expect(o.responses['401']).toBeDefined();
+    expect(o.responses['403'].description).toBe('The token lacks the required role: promoter.');
+    expect(o['x-allowed-services']).toBeUndefined();
+  });
+
+  it('lists several roles', () => {
+    const o = op(
+      buildOpenApiDocument([base({ auth: { roles: ['admin', 'venue-manager'] } })], info),
+      '/x',
+      'get',
+    );
+    expect(o.description).toBe('Requires one of the roles: admin, venue-manager.');
   });
 
   it('marks public routes as needing no security', () => {
