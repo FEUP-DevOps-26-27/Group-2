@@ -30,8 +30,9 @@ The host ports can be overridden in `.env` like the ones of the base file. To tr
 
 What works today, without feature routes:
 
-1. Open Grafana, then the dashboard "Event service". Show the HTTP, Resilience, Messaging, Process and Logs rows. The HTTP panels exclude `/metrics` and `/health/*`.
+1. Open Grafana, then the dashboard "Event service". Show the HTTP, Resilience, Messaging, Process, Traces and Logs rows. The HTTP panels exclude `/metrics` and `/health/*`; the error rate shows 4xx and 5xx as two series.
 2. Call an unknown path a few times (`curl localhost:3002/nope`). The request rate and p95 latency panels show the traffic under the route `unmatched`.
-3. In the Logs panel, find the `request` log line of that 404 and click its `TraceID` link to open the trace in Tempo.
-4. The Resilience panels (circuit breaker state, dependency calls, fallbacks) populate once an owner-read endpoint (`getEventDetails`) uses `PlaceCopyRefresh`. Until then the integration test `services/event-service/test/integration/place-copy-fallback.test.ts` demonstrates the behaviour: with Places set to fail
+3. In the "Errors and warnings" logs panel, find the `request` log line of that 404 and click its `TraceID` link to open the trace in Tempo.
+4. Where did a request fail? Set Places to slow (`curl -X PUT localhost:4000/__mock/faults/places -H 'Content-Type: application/json' -d '{"mode":"slow","delayMs":6000}'`) and run `services/event-service/scripts/smoke-booking.sh` (or call `GET /events/{id}/places` with a promoter token). The request shows up in the "Slow requests (> 1 s)" traces panel; click its trace ID: the span of the call to Places took 3 s and timed out. With `{"mode":"fail"}` the requests land in "Requests that failed" instead.
+5. The Resilience panels (circuit breaker state, dependency calls, fallbacks) populate once an owner-read endpoint (`getEventDetails`) uses `PlaceCopyRefresh`. Until then the integration test `services/event-service/test/integration/place-copy-fallback.test.ts` demonstrates the behaviour: with Places set to fail
    (`curl -X PUT localhost:4000/__mock/faults/places -H 'Content-Type: application/json' -d '{"mode":"fail"}'`) the breaker opens and the stored copy is returned and counted as a fallback.

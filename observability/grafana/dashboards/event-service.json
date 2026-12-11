@@ -4,7 +4,7 @@
   "tags": ["event-service"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "5s",
   "time": {
     "from": "now-15m",
@@ -92,7 +92,7 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "5xx rate",
+      "title": "Error rate (4xx, 5xx)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -108,6 +108,15 @@
           "expr": "sum(rate(http_requests_total{route!~\"/metrics|/health/.*\", status_code=~\"5..\"}[1m]))",
           "legendFormat": "5xx",
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum(rate(http_requests_total{route!~\"/metrics|/health/.*\", status_code=~\"4..\"}[1m]))",
+          "legendFormat": "4xx",
+          "refId": "B",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -437,6 +446,83 @@
       }
     },
     {
+      "id": 18,
+      "type": "row",
+      "title": "Traces (click a trace ID to open it)",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 19,
+      "type": "table",
+      "title": "Requests that failed",
+      "description": "Traces with an error span: open one to see which step failed (our database, or the call to Places, Tickets, Reviews).",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 37
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{ resource.service.name =~ \"event-api|event-worker\" && status = error }",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 20,
+      "type": "table",
+      "title": "Slow requests (> 1 s)",
+      "description": "Traces longer than 1 s, for example a dependency answering slower than the 3 s client timeout.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 37
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{ resource.service.name =~ \"event-api|event-worker\" && duration > 1s }",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
       "id": 16,
       "type": "row",
       "title": "Logs",
@@ -445,23 +531,23 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 36
+        "y": 46
       },
       "panels": []
     },
     {
       "id": 17,
       "type": "logs",
-      "title": "Event service logs",
+      "title": "All logs",
       "datasource": {
         "type": "loki",
         "uid": "loki"
       },
       "gridPos": {
         "h": 12,
-        "w": 24,
+        "w": 12,
         "x": 0,
-        "y": 37
+        "y": 47
       },
       "targets": [
         {
@@ -480,6 +566,39 @@
         "wrapLogMessage": true,
         "sortOrder": "Descending"
       }
+    },
+    {
+      "id": 21,
+      "type": "logs",
+      "title": "Errors and warnings (4xx/5xx, warn, error)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 12,
+        "x": 12,
+        "y": 47
+      },
+      "targets": [
+        {
+          "expr": "{service=~\"event-api|event-worker\"} | json | status >= 400 or level =~ \"warn|error\"",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "enableLogDetails": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "description": "Requests that ended in 4xx or 5xx and warn/error lines. Expand a line: the TraceID field opens its trace in Tempo."
     }
   ]
 }
