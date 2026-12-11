@@ -22,8 +22,8 @@ export interface SignOptions {
   /** Omit to issue a token without `sub`. */
   sub?: string;
   roles?: readonly string[] | string;
-  /** jose time span ("1h", "-1m" for an expired token) or epoch seconds. Default 1h. */
-  expiresIn?: string | number;
+  /** jose time span ("1h", "-1m" for an expired token) or epoch seconds; null omits `exp`. Default 1h. */
+  expiresIn?: string | number | null;
   audience?: string;
   issuer?: string;
 }
@@ -45,8 +45,8 @@ export async function createTestIssuer(options: {
         .setProtectedHeader({ alg: 'RS256', kid })
         .setIssuer(issuer ?? options.issuer)
         .setAudience(audience ?? options.audience ?? JWT_AUDIENCE)
-        .setIssuedAt()
-        .setExpirationTime(expiresIn);
+        .setIssuedAt();
+      if (expiresIn !== null) jwt.setExpirationTime(expiresIn);
       if (sub !== undefined) jwt.setSubject(sub);
       return jwt.sign(privateKey);
     },
