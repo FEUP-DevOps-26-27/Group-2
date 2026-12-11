@@ -9,6 +9,12 @@ import { HttpProblem, type FieldError } from './problem.js';
  */
 export const queryInteger = z.string().regex(/^\d+$/, 'must be a whole number').transform(Number);
 
+/**
+ * A strict boolean from the query string ("true" → true, "false" → false). Never use
+ * `z.coerce.boolean()`, which turns "false" into true.
+ */
+export const queryBoolean = z.enum(['true', 'false']).transform((v) => v === 'true');
+
 interface Schemas<B, P, Q> {
   body?: ZodType<B>;
   params?: ZodType<P>;

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { createMockApp } from '@group2/mocks';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HttpReviewsClient } from '../../../src/adapters/clients/reviews-client.js';
 import { HttpPlacesClient } from '../../../src/adapters/clients/places-client.js';
 import { ResilientHttpClient } from '../../../src/adapters/clients/http-client.js';
 import { PrismaEventRepository } from '../../../src/adapters/db/prisma-event-repository.js';
@@ -18,6 +19,7 @@ import { BookPlace } from '../../../src/application/commands/book-place.js';
 import { ConcurrencyConflictError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import type { TransactionContext, UnitOfWork } from '../../../src/application/ports.js';
+import { GetEventRating } from '../../../src/application/queries/get-event-rating.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { asUser, testVerifier } from '../../support/auth.js';
 import { createLogger } from '../../../src/shared/logger.js';
@@ -87,6 +89,14 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
       },
     });
     const places = new HttpPlacesClient(http);
+    const reviews = new HttpReviewsClient(
+      new ResilientHttpClient({
+        dependency: 'reviews',
+        baseUrl: `${origin}/reviews`,
+        timeoutMs: 300,
+        logger,
+      }),
+    );
     unitOfWork = new FlakyUnitOfWork(
       new PrismaUnitOfWork(prisma),
       () => new ConcurrencyConflictError('Event', 'x'),
@@ -104,6 +114,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
           places,
           new BookingFlow(places, logger),
         ),
+        getEventRating: new GetEventRating(repository, reviews),
       }),
     });
   });

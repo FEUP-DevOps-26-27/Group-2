@@ -3,9 +3,11 @@ import type {
   ApplicationLogger,
   BookingOrder,
   CurrentBooking,
+  EventRating,
   EventRepository,
   OutboxMessage,
   PlacesClient,
+  ReviewsClient,
   TransactionContext,
   UnitOfWork,
   VenueOffer,
@@ -116,4 +118,22 @@ export class InMemoryEvents implements EventRepository {
 export class SilentLogger implements ApplicationLogger {
   warn(): void {}
   error(): void {}
+}
+
+/** In-memory Reviews (Group 1): programmable rating response and call recording. */
+export class FakeReviews implements ReviewsClient {
+  readonly calls: Array<{ eventId: string; includeReviews: boolean }> = [];
+  rating: EventRating = {
+    averageRating: 4.5,
+    reviewCount: 2,
+    reviews: [{ reviewId: 'r1', rating: 5, comment: 'Great', createdAt: '2027-01-12T10:00:00Z' }],
+  };
+  failure: Error | null = null;
+
+  getEventRating(eventId: string, includeReviews: boolean): Promise<EventRating> {
+    this.calls.push({ eventId, includeReviews });
+    if (this.failure) return Promise.reject(this.failure);
+    const { reviews, ...summary } = this.rating;
+    return Promise.resolve(includeReviews ? { ...summary, reviews } : summary);
+  }
 }

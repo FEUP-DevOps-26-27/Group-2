@@ -7,10 +7,11 @@ import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
+import { GetEventRating } from '../../../src/application/queries/get-event-rating.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { Venue } from '../../../src/domain/place.js';
 import { aDraft, anEvent } from '../../support/events.js';
-import { FakePlaces, InMemoryEvents, SilentLogger } from '../../support/fakes.js';
+import { FakePlaces, FakeReviews, InMemoryEvents, SilentLogger } from '../../support/fakes.js';
 import { asUser, testVerifier } from '../../support/auth.js';
 import { createApp } from '../../../src/adapters/http/app.js';
 import { eventsRouteDefinitions } from '../../../src/adapters/http/routes/events.routes.js';
@@ -19,20 +20,23 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (requestPlaces, bookPlace)', () => {
+describe('events routes (requestPlaces, bookPlace, getEventRating)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
+  const completed = anEvent({ status: 'COMPLETED' });
   let places: FakePlaces;
+  let reviews: FakeReviews;
   let store: InMemoryEvents;
   let app: ReturnType<typeof createApp>;
 
   beforeEach(() => {
     places = new FakePlaces();
+    reviews = new FakeReviews();
     places.venues.set(
       VENUE_ID,
       Venue.of({ placeId: VENUE_ID, name: 'Coliseu', city: 'Porto', capacity: 500 }),
     );
-    store = new InMemoryEvents(draft, published);
+    store = new InMemoryEvents(draft, published, completed);
     const routes = eventsRoutes({
       requestPlaces: new RequestPlaces(store, places),
       bookPlace: new BookPlace(
@@ -42,6 +46,7 @@ describe('events routes (requestPlaces, bookPlace)', () => {
         places,
         new BookingFlow(places, new SilentLogger()),
       ),
+      getEventRating: new GetEventRating(store, reviews),
     });
     app = createApp({
       logger: pino({ level: 'silent' }),
@@ -184,6 +189,67 @@ describe('events routes (requestPlaces, bookPlace)', () => {
     it('503 when Places is unavailable', async () => {
       places.bookFailure = new DependencyUnavailableError('places');
       expect((await put(draft.eventId, { placeId: VENUE_ID })).status).toBe(503);
+    });
+  });
+
+  describe('GET /events/:eventId/rating', () => {
+    it('200 with summary by default, and includes reviews when includeReviews=true', async () => {
+      const summary = await request(app).get(`/events/${completed.eventId}/rating`).set(CLIENT);
+      expect(summary.status).toBe(200);
+      expect(summary.body).toEqual({ averageRating: 4.5, reviewCount: 2 });
+
+      const detailed = await request(app)
+        .get(`/events/${completed.eventId}/rating?includeReviews=true`)
+        .set(CLIENT);
+      expect(detailed.status).toBe(200);
+      expect(detailed.body).toEqual({
+        averageRating: 4.5,
+        reviewCount: 2,
+        reviews: [
+          { reviewId: 'r1', rating: 5, comment: 'Great', createdAt: '2027-01-12T10:00:00Z' },
+        ],
+      });
+    });
+
+    it('200 with {} without calling Reviews when the event is not COMPLETED', async () => {
+      const res = await request(app)
+        .get(`/events/${published.eventId}/rating?includeReviews=true`)
+        .set(CLIENT);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({});
+      expect(reviews.calls).toHaveLength(0);
+    });
+
+    it('400 for an invalid eventId or includeReviews query', async () => {
+      expect((await request(app).get('/events/nope/rating').set(CLIENT)).status).toBe(400);
+      expect(
+        (
+          await request(app)
+            .get(`/events/${completed.eventId}/rating?includeReviews=yes`)
+            .set(CLIENT)
+        ).status,
+      ).toBe(400);
+    });
+
+    it('401 without a token', async () => {
+      expect((await request(app).get(`/events/${completed.eventId}/rating`)).status).toBe(401);
+    });
+
+    it('404 for an unknown event or a DRAFT requested by a non-owner', async () => {
+      expect((await request(app).get(`/events/${randomUUID()}/rating`).set(CLIENT)).status).toBe(
+        404,
+      );
+      const other = await asUser('someone-else', ['client']);
+      expect((await request(app).get(`/events/${draft.eventId}/rating`).set(other)).status).toBe(
+        404,
+      );
+    });
+
+    it('503 when Reviews is unavailable', async () => {
+      reviews.failure = new DependencyUnavailableError('reviews');
+      expect(
+        (await request(app).get(`/events/${completed.eventId}/rating`).set(CLIENT)).status,
+      ).toBe(503);
     });
   });
 });

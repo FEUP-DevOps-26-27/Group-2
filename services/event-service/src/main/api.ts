@@ -15,6 +15,7 @@ import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookPlace } from '../application/commands/book-place.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
+import { GetEventRating } from '../application/queries/get-event-rating.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
 import { PlaceCopyRefresh } from '../application/place-copy-refresh.js';
 import { loadConfig } from '../config.js';
@@ -84,10 +85,10 @@ const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logge
 //      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
 const requestPlaces = new RequestPlaces(events, places);
 const bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow);
-const routes: BoundRoute[] = [...eventsRoutes({ requestPlaces, bookPlace })];
+const getEventRating = new GetEventRating(events, reviews);
+const routes: BoundRoute[] = [...eventsRoutes({ requestPlaces, bookPlace, getEventRating })];
 void promoters;
 void tickets;
-void reviews;
 void placeCopyRefresh;
 
 const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER });
