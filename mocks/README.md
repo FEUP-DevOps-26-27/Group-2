@@ -65,11 +65,11 @@ container. Anyone can ask for any role: this exists for local runs and demos onl
 
 Dev-only: `POST /places/__mock/bookings/{bookingId}/cancel` with an optional `{ "promoterId": "...", "reason": "..." }` (the booking's own `promoterId` by default)
 removes the booking and publishes a real `BookingCancelled` message on the `places` exchange (routing key
-`BookingCancelled`), so the event service's consumer cancels the event. It needs `BROKER_URL` (for example
-`amqp://guest:guest@rabbitmq:5672`); without it the endpoint answers 503 `broker-not-configured` and keeps the booking.
+`BookingCancelled`), so the event service's consumer cancels the event. It needs `MOCK_BROKER_URL` (for example
+`amqp://g5-places:local-g5-places-password@broker:5672`); without it the endpoint answers 503 `broker-not-configured` and keeps the booking.
 Answers 202 with the published message, 404 for an unknown booking.
 
-With `docker compose up` (the broker URL is already set for `mocks` and the worker), cancel an event through its
+With `docker compose up` (`MOCK_BROKER_URL` is already set for `mocks`, `BROKER_URL` for the worker), cancel an event through its
 booking and watch it happen:
 
 ```bash
@@ -81,7 +81,7 @@ curl -X POST localhost:4000/places/bookings -H 'content-type: application/json' 
 curl -X POST localhost:4000/places/__mock/bookings/<bookingId>/cancel   -H 'content-type: application/json' -d '{"reason":"venue closed"}'
 
 # 3. The worker consumes BookingCancelled, cancels the event, and the relay publishes EventCancelled on the
-#    `events` exchange. Check the worker log and the RabbitMQ UI (http://localhost:15672, guest/guest):
+#    `events` exchange. Check the worker log and the RabbitMQ UI (http://localhost:15672, dcn_admin / local-dev-password):
 docker compose logs event-worker
 ```
 

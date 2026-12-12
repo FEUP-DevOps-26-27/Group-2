@@ -70,7 +70,7 @@ services:
       # Issuer of the user tokens; locally the tokens come from the mocks (POST /users/token).
       JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
       JWT_JWKS_URL: ${JWT_JWKS_URL:-}
-      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      BROKER_URL: ${BROKER_URL:-amqp://g2-events:local-g2-events-password@broker:5672}
       PROMOTER_SERVICE_URL: ${PROMOTER_SERVICE_URL:-http://promoter-api:3001}
       PLACES_API_URL: ${PLACES_API_URL:-http://mocks:4000/places}
       TICKETS_API_URL: ${TICKETS_API_URL:-http://mocks:4000/tickets}
@@ -148,7 +148,8 @@ services:
       context: .
       dockerfile: mocks/Dockerfile
     environment:
-      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      # The mocks play Group 5 here, with its own broker user.
+      MOCK_BROKER_URL: ${MOCK_BROKER_URL:-amqp://g5-places:local-g5-places-password@broker:5672}
       # `iss` of the tokens it issues; must equal the event service's JWT_ISSUER.
       MOCK_JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
     depends_on:
@@ -169,8 +170,12 @@ services:
       retries: 5
 
   # Local stand-in for Group 4's shared broker (Amazon MQ for RabbitMQ 3.13, same major.minor).
+  # Copy of Group 4's broker: same users, permissions, exchanges; UI login dcn_admin / local-dev-password.
   broker:
     image: rabbitmq:3.13-management-alpine
+    volumes:
+      - ./deploy/rabbitmq/definitions.json:/etc/rabbitmq/dcn-definitions.json:ro
+      - ./deploy/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-dcn.conf:ro
     healthcheck:
       test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
       interval: 10s

@@ -7,7 +7,7 @@ export interface CancellationPublisher {
   publish(message: object): Promise<void>;
 }
 
-/** Publishes `BookingCancelled` on the `places` topic exchange, as Group 5 would. Connects lazily. */
+/** Publishes `BookingCancelled` on the `places` topic exchange, as Group 5 would, with its broker user. Connects lazily. */
 export class AmqpCancellationPublisher implements CancellationPublisher {
   private session: Promise<{ model: ChannelModel; channel: ConfirmChannel }> | undefined;
 
@@ -50,7 +50,7 @@ export class AmqpCancellationPublisher implements CancellationPublisher {
     model.on('error', drop);
     model.on('close', drop);
     const channel = await model.createConfirmChannel();
-    await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
+    await channel.checkExchange(EXCHANGE);
     return { model, channel };
   }
 }

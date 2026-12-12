@@ -194,7 +194,7 @@ export function placesRouter(cancellations?: CancellationPublisher): Router {
     const booking = bookings.get(String(req.params.bookingId));
     if (!booking) return refuse(res, 404, 'not-found', 'No such booking');
     if (!cancellations) {
-      return refuse(res, 503, 'broker-not-configured', 'Set BROKER_URL to publish messages');
+      return refuse(res, 503, 'broker-not-configured', 'Set MOCK_BROKER_URL to publish messages');
     }
     const message = {
       messageId: randomUUID(),
