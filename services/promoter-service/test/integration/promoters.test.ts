@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createJwtVerifier, type JwtVerifier } from '@group2/auth';
 import { createTestIssuer, type TestIssuer } from '@group2/auth/testing';
 import type { PromoterRepository } from '../../src/application/ports/promoter-repository.js';
 import type { Promoter } from '../../src/domain/promoter.js';
@@ -11,10 +12,13 @@ import { GetPromoterProfile } from '../../src/application/queries/get-promoter-p
 import { GetTaxId } from '../../src/application/queries/get-tax-id.js';
 import { createLogger } from '../../src/shared/logger.js';
 
+const TEST_ISSUER = 'http://users.test';
 let issuer: TestIssuer;
+let verifier: JwtVerifier;
 
 beforeAll(async () => {
-  issuer = await createTestIssuer();
+  issuer = await createTestIssuer({ issuer: TEST_ISSUER });
+  verifier = createJwtVerifier({ issuer: TEST_ISSUER, keys: issuer.keys });
 });
 
 function buildTestApp(listener: 'public' | 'internal' = 'public') {
@@ -41,7 +45,7 @@ function buildTestApp(listener: 'public' | 'internal' = 'public') {
 
   return createApp({
     logger,
-    verifier: issuer.verifier,
+    verifier,
     listener,
     registerRoutes: (app) => {
       app.use(

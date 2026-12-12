@@ -30,7 +30,7 @@ export const registerPromoterRoute = defineRoute({
   auth: 'user',
   request: { body: profileBodySchema },
   responses: {
-    201: jsonResponse('Promoter registered', promoterOutputSchema),
+    201: jsonResponse(promoterOutputSchema, 'Promoter registered'),
   },
 });
 
@@ -43,7 +43,7 @@ export const updatePromoterProfileRoute = defineRoute({
   auth: 'user',
   request: { body: profileBodySchema },
   responses: {
-    200: jsonResponse('Promoter profile updated', promoterOutputSchema),
+    200: jsonResponse(promoterOutputSchema, 'Promoter profile updated'),
   },
 });
 
@@ -56,7 +56,7 @@ export const getPromoterProfileRoute = defineRoute({
   auth: 'user',
   request: { params: promoterIdParamsSchema },
   responses: {
-    200: jsonResponse('Promoter contact email', z.object({ contactEmail: z.string() })),
+    200: jsonResponse(z.object({ contactEmail: z.string() }), 'Promoter contact email'),
   },
 });
 
@@ -69,7 +69,7 @@ export const getTaxIdRoute = defineRoute({
   auth: 'caller',
   request: { params: promoterIdParamsSchema },
   responses: {
-    200: jsonResponse('Promoter tax ID', z.object({ taxId: z.string() })),
+    200: jsonResponse(z.object({ taxId: z.string() }), 'Promoter Tax Id'),
   },
 });
 
