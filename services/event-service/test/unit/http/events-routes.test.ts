@@ -7,6 +7,9 @@ import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
+import { PlaceCopyRefresh } from '../../../src/application/place-copy-refresh.js';
+import { GetEventDetails } from '../../../src/application/queries/get-event-details.js';
+import { ListMyEvents } from '../../../src/application/queries/list-my-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { Venue } from '../../../src/domain/place.js';
 import { aDraft, anEvent } from '../../support/events.js';
@@ -19,9 +22,9 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (requestPlaces, bookPlace)', () => {
+describe('events routes (getEventDetails, listMyEvents, requestPlaces, bookPlace)', () => {
   const draft = aDraft({ maxTickets: 100 });
-  const published = anEvent();
+  const published = anEvent({ placeId: VENUE_ID, placeName: 'Stored', city: 'Stored City' });
   let places: FakePlaces;
   let store: InMemoryEvents;
   let app: ReturnType<typeof createApp>;
@@ -33,7 +36,15 @@ describe('events routes (requestPlaces, bookPlace)', () => {
       Venue.of({ placeId: VENUE_ID, name: 'Coliseu', city: 'Porto', capacity: 500 }),
     );
     store = new InMemoryEvents(draft, published);
+    const refresh = new PlaceCopyRefresh(
+      places,
+      store.unitOfWork(),
+      { recordFallback: () => {} },
+      new SilentLogger(),
+    );
     const routes = eventsRoutes({
+      getEventDetails: new GetEventDetails(store, refresh),
+      listMyEvents: new ListMyEvents(store, refresh),
       requestPlaces: new RequestPlaces(store, places),
       bookPlace: new BookPlace(
         store,
@@ -184,6 +195,71 @@ describe('events routes (requestPlaces, bookPlace)', () => {
     it('503 when Places is unavailable', async () => {
       places.bookFailure = new DependencyUnavailableError('places');
       expect((await put(draft.eventId, { placeId: VENUE_ID })).status).toBe(503);
+    });
+  });
+
+  describe('GET /events/:eventId', () => {
+    it('200 for a public PUBLISHED event without calling Places', async () => {
+      const res = await request(app).get(`/events/${published.eventId}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        eventId: published.eventId,
+        status: 'PUBLISHED',
+        placeName: 'Stored',
+        city: 'Stored City',
+      });
+      expect(places.getVenueCalls).toHaveLength(0);
+    });
+
+    it('200 for owner with refreshed place copy, or stored copy when Places is down', async () => {
+      const fresh = await request(app).get(`/events/${published.eventId}`).set(OWNER);
+      expect(fresh.status).toBe(200);
+      expect(fresh.body.placeName).toBe('Coliseu');
+      expect(fresh.body.city).toBe('Porto');
+
+      places.failure = new DependencyUnavailableError('places');
+      const fallback = await request(app).get(`/events/${published.eventId}`).set(OWNER);
+      expect(fallback.status).toBe(200);
+      expect(fallback.body.placeName).toBe('Coliseu');
+    });
+
+    it('DRAFT is 200 for owner and 404 for public or another user', async () => {
+      expect((await request(app).get(`/events/${draft.eventId}`).set(OWNER)).status).toBe(200);
+      expect((await request(app).get(`/events/${draft.eventId}`)).status).toBe(404);
+      expect(
+        (
+          await request(app)
+            .get(`/events/${draft.eventId}`)
+            .set(await asUser('other'))
+        ).status,
+      ).toBe(404);
+    });
+
+    it('400 for invalid eventId and 404 for unknown event', async () => {
+      expect((await request(app).get('/events/nope')).status).toBe(400);
+      expect((await request(app).get(`/events/${randomUUID()}`)).status).toBe(404);
+    });
+  });
+
+  describe('GET /me/events', () => {
+    it('401 without token, 403 for client, 200 for promoter with status filter and pagination', async () => {
+      expect((await request(app).get('/me/events')).status).toBe(401);
+      expect((await request(app).get('/me/events').set(CLIENT)).status).toBe(403);
+
+      const all = await request(app).get('/me/events').set(OWNER);
+      expect(all.status).toBe(200);
+      expect(all.body.total).toBe(2);
+
+      const drafts = await request(app).get('/me/events?status=DRAFT&page=1&limit=10').set(OWNER);
+      expect(drafts.status).toBe(200);
+      expect(drafts.body.total).toBe(1);
+      expect(drafts.body.items[0].eventId).toBe(draft.eventId);
+    });
+
+    it('400 for invalid status, page, or limit', async () => {
+      expect((await request(app).get('/me/events?status=BOGUS').set(OWNER)).status).toBe(400);
+      expect((await request(app).get('/me/events?page=0').set(OWNER)).status).toBe(400);
+      expect((await request(app).get('/me/events?limit=101').set(OWNER)).status).toBe(400);
     });
   });
 });

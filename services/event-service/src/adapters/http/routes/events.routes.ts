@@ -1,8 +1,13 @@
 import { z } from 'zod';
 import type { BookPlace } from '../../../application/commands/book-place.js';
+import type { GetEventDetails } from '../../../application/queries/get-event-details.js';
+import type { ListMyEvents } from '../../../application/queries/list-my-events.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
+import type { EventCategoryValue } from '../../../domain/event-details.js';
+import { EVENT_STATUSES } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
 import { bind, defineRoute, jsonResponse, problemResponse, type BoundRoute } from '../route.js';
+import { queryInteger } from '../validate.js';
 
 const eventParams = z.object({ eventId: z.uuid() });
 
@@ -20,6 +25,37 @@ const bookedPlaceSchema = z.object({
   reservationId: z.string(),
   placeName: z.string(),
   city: z.string(),
+});
+
+const eventSchema = z
+  .object({
+    eventId: z.string(),
+    promoterId: z.string(),
+    title: z.string(),
+    description: z.string(),
+    category: z.enum([
+      'MUSIC',
+      'THEATER',
+      'SPORTS',
+      'CONFERENCE',
+      'OTHER',
+    ] as const satisfies readonly EventCategoryValue[]),
+    minAge: z.int().nullable(),
+    maxTickets: z.int(),
+    status: z.enum(EVENT_STATUSES),
+    placeId: z.string().nullable(),
+    placeName: z.string().nullable(),
+    city: z.string().nullable(),
+    startDateTime: z.string(),
+    endDateTime: z.string(),
+  })
+  .meta({ id: 'Event' });
+
+const eventPageSchema = z.object({
+  items: z.array(eventSchema),
+  total: z.int().nonnegative(),
+  page: z.int().min(1),
+  limit: z.int().min(1),
 });
 
 export const requestPlacesRoute = defineRoute({
@@ -79,9 +115,57 @@ export const bookPlaceRoute = defineRoute({
   },
 });
 
-export const eventsRouteDefinitions = [requestPlacesRoute, bookPlaceRoute];
+export const getEventDetailsRoute = defineRoute({
+  operationId: 'getEventDetails',
+  method: 'get',
+  path: '/events/:eventId',
+  summary: 'Get an event by id',
+  description:
+    'Returns event details. Public for PUBLISHED, COMPLETED and CANCELLED events; DRAFTs are visible only to their owner (404 otherwise). Owner reads refresh placeName and city from Places, falling back to the stored copy.',
+  tags: ['Events'],
+  auth: 'public',
+  request: { params: eventParams },
+  responses: {
+    200: jsonResponse(eventSchema, 'The event.'),
+    400: problemResponse('Invalid event id.'),
+    404: problemResponse('The event does not exist or is not visible to the caller.'),
+  },
+});
+
+export const listMyEventsRoute = defineRoute({
+  operationId: 'listMyEvents',
+  method: 'get',
+  path: '/me/events',
+  summary: 'List the authenticated promoter’s events',
+  description:
+    'Returns a page of the promoter’s own events, optionally filtered by status. Refreshes placeName and city from Places, falling back to the stored copy.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  request: {
+    query: z.object({
+      status: z.enum(EVENT_STATUSES).optional(),
+      page: queryInteger.pipe(z.number().min(1)).default(1),
+      limit: queryInteger.pipe(z.number().min(1).max(100)).default(20),
+    }),
+  },
+  responses: {
+    200: jsonResponse(eventPageSchema, 'A page of the promoter’s events.'),
+    400: problemResponse('Invalid query parameters.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse('The token lacks the promoter role.'),
+  },
+});
+
+export const eventsRouteDefinitions = [
+  getEventDetailsRoute,
+  listMyEventsRoute,
+  requestPlacesRoute,
+  bookPlaceRoute,
+];
 
 export interface EventsUseCases {
+  getEventDetails: GetEventDetails;
+  listMyEvents: ListMyEvents;
   requestPlaces: RequestPlaces;
   bookPlace: BookPlace;
 }
@@ -89,6 +173,18 @@ export interface EventsUseCases {
 /** Binds the event routes to their use cases (called by the composition root). */
 export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
   return [
+    bind(getEventDetailsRoute, async ({ params }, res) => {
+      res.json(await useCases.getEventDetails.execute(params.eventId, identity(res).userId));
+    }),
+    bind(listMyEventsRoute, async ({ query }, res) => {
+      const { userId } = identity(res);
+      res.json(
+        await useCases.listMyEvents.execute(userId!, query.status, {
+          page: query.page,
+          limit: query.limit,
+        }),
+      );
+    }),
     bind(requestPlacesRoute, async ({ params, query }, res) => {
       const { userId } = identity(res);
       res.json(await useCases.requestPlaces.execute(params.eventId, userId!, query.city));

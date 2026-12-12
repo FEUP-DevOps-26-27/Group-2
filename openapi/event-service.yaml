@@ -194,6 +194,164 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /events/{eventId}:
+    get:
+      operationId: getEventDetails
+      summary: Get an event by id
+      description: Returns event details. Public for PUBLISHED, COMPLETED and CANCELLED events; DRAFTs are visible only to their owner (404 otherwise). Owner reads refresh placeName and city from Places, falling back to the stored copy.
+      tags:
+        - Events
+      security: []
+      parameters:
+        - in: path
+          name: eventId
+          schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+          required: true
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The event.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Event"
+        "400":
+          description: Invalid event id.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: The event does not exist or is not visible to the caller.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /me/events:
+    get:
+      operationId: listMyEvents
+      summary: List the authenticated promoter’s events
+      description: |-
+        Returns a page of the promoter’s own events, optionally filtered by status. Refreshes placeName and city from Places, falling back to the stored copy.
+
+        Requires the role: promoter.
+      tags:
+        - Events
+      security:
+        - bearerAuth: []
+      x-required-roles:
+        - promoter
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum:
+              - DRAFT
+              - PUBLISHED
+              - COMPLETED
+              - CANCELLED
+        - in: query
+          name: page
+          schema:
+            type: string
+            pattern: ^\d+$
+        - in: query
+          name: limit
+          schema:
+            type: string
+            pattern: ^\d+$
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: A page of the promoter’s events.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Event"
+                  total:
+                    type: integer
+                    minimum: 0
+                    maximum: 9007199254740991
+                  page:
+                    type: integer
+                    minimum: 1
+                    maximum: 9007199254740991
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 9007199254740991
+                required:
+                  - items
+                  - total
+                  - page
+                  - limit
+                additionalProperties: false
+        "400":
+          description: Invalid query parameters.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: The token lacks the promoter role.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /events/{eventId}/places:
     get:
       operationId: requestPlaces
@@ -498,6 +656,73 @@ components:
       required:
         - path
         - message
+      additionalProperties: false
+    Event:
+      type: object
+      properties:
+        eventId:
+          type: string
+        promoterId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum:
+            - MUSIC
+            - THEATER
+            - SPORTS
+            - CONFERENCE
+            - OTHER
+        minAge:
+          anyOf:
+            - type: integer
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            - type: "null"
+        maxTickets:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - PUBLISHED
+            - COMPLETED
+            - CANCELLED
+        placeId:
+          type:
+            - string
+            - "null"
+        placeName:
+          type:
+            - string
+            - "null"
+        city:
+          type:
+            - string
+            - "null"
+        startDateTime:
+          type: string
+        endDateTime:
+          type: string
+      required:
+        - eventId
+        - promoterId
+        - title
+        - description
+        - category
+        - minAge
+        - maxTickets
+        - status
+        - placeId
+        - placeName
+        - city
+        - startDateTime
+        - endDateTime
       additionalProperties: false
   headers:
     RequestId:
