@@ -708,19 +708,17 @@ Compose stack on 2026-12-11.
 % ===========================================================================
 \subsection{OpenAPI specification}
 
-The event service's OpenAPI 3.1 file is \repo{openapi/event-service.yaml}, also served live at
-\code{GET /openapi.json}. It is \textbf{generated from the code}: every route is declared once with
-\code{defineRoute} (\repo{services/event-service/src/adapters/http/route.ts}), with Zod schemas for the path,
-query, body and every response. The same declaration validates requests at run time and writes the file
-(\code{npm run openapi}). CI runs \code{npm run openapi:check} and fails if the committed file differs from the
-code, so the file cannot drift from the running service. Errors are documented as problem+json (RFC~9457) with
+The OpenAPI 3.1 files are \repo{openapi/event-service.yaml} and \repo{openapi/promoter-service.yaml}, also served live at
+\code{GET /openapi.json} on each service. They are \textbf{generated from the code}: every route is declared once with
+\code{defineRoute} (\repo{adapters/http/route.ts} in each service), with Zod schemas for the path,
+query, body and every response. The same declaration validates requests at run time and writes the files
+(\code{npm run openapi}). CI runs \code{npm run openapi:check} (failing if the committed files differ from the
+code) and lints both files with \code{npx @redocly/cli lint openapi/*.yaml}, so the specifications stay valid and cannot drift from the running services. Errors are documented as problem+json (RFC~9457) with
 a stable \code{type}, \code{urn:group2:problem:<code>}.
 
 \paragraph{Why generated.} A hand-written file is easy to forget when a route changes, and the grading checks
 that paths, status codes and bodies match the running service. Generating the file from the validation schemas
 makes that true by construction.
-\todo{OpenAPI file for the promoter service; validate both files with a linter (for example Redocly) and say
-so.}
 
 % ===========================================================================
 \subsection{Secrets management}

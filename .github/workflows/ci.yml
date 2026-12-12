@@ -29,6 +29,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run openapi:check
+      - run: npx @redocly/cli lint openapi/*.yaml
       - run: npm run test:coverage
       - name: Upload coverage
         if: always()
