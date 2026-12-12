@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
+
 import type { RegisterPromoter } from '../../application/commands/register-promoter.js';
 import type { UpdatePromoterProfile } from '../../application/commands/update-promoter-profile.js';
 import type { GetPromoterProfile } from '../../application/queries/get-promoter-profile.js';
 import type { GetTaxId } from '../../application/queries/get-tax-id.js';
+
 import { identity, requireUser } from './auth.js';
 import { input, validate } from './validate.js';
 

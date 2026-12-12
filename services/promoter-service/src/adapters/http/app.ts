@@ -1,11 +1,18 @@
 import express, { type Express } from 'express';
+
 import type { Logger } from '../../shared/logger.js';
+
 import type { ServiceMetrics } from '../observability/metrics.js';
+
 import { buildOpenApiDocument } from './openapi-document.js';
+
 import { apiRoutes, PROMOTER_SERVICE_API_INFO } from './routes/index.js';
 import { platformRoutes } from './routes/platform.routes.js';
+
 import { identify, rejectAllTokens, type Listener, type TokenVerifier } from './auth.js';
+
 import { errorHandler, notFoundHandler } from './problem.js';
+
 import { requestId } from './request-id.js';
 
 export interface ReadinessCheck {
@@ -39,6 +46,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(requestId);
   app.use(express.json());
   app.use(identify({ verifier, listener, logger }));
+
   app.use((req, res, next) => {
     const log = logger.child({ requestId: res.locals.requestId as string });
     res.locals.logger = log;

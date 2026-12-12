@@ -220,29 +220,26 @@ paths:
                 - contactEmail
       responses:
         "201":
-          description:
-            def:
-              type: object
-              shape:
-                promoterId:
-                  def:
-                    type: string
-                  type: string
-                taxId:
-                  def:
-                    type: string
-                  type: string
-                contactEmail:
-                  def:
-                    type: string
-                  type: string
-            type: object
+          description: Promoter registered
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
           content:
             application/json:
-              schema: Promoter registered
+              schema:
+                type: object
+                properties:
+                  promoterId:
+                    type: string
+                  taxId:
+                    type: string
+                  contactEmail:
+                    type: string
+                required:
+                  - promoterId
+                  - taxId
+                  - contactEmail
+                additionalProperties: false
         "400":
           description: The request is invalid.
           headers:
@@ -296,29 +293,26 @@ paths:
                 - contactEmail
       responses:
         "200":
-          description:
-            def:
-              type: object
-              shape:
-                promoterId:
-                  def:
-                    type: string
-                  type: string
-                taxId:
-                  def:
-                    type: string
-                  type: string
-                contactEmail:
-                  def:
-                    type: string
-                  type: string
-            type: object
+          description: Promoter profile updated
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
           content:
             application/json:
-              schema: Promoter profile updated
+              schema:
+                type: object
+                properties:
+                  promoterId:
+                    type: string
+                  taxId:
+                    type: string
+                  contactEmail:
+                    type: string
+                required:
+                  - promoterId
+                  - taxId
+                  - contactEmail
+                additionalProperties: false
         "400":
           description: The request is invalid.
           headers:
@@ -364,21 +358,20 @@ paths:
         - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
-          description:
-            def:
-              type: object
-              shape:
-                contactEmail:
-                  def:
-                    type: string
-                  type: string
-            type: object
+          description: Promoter contact email
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
           content:
             application/json:
-              schema: Promoter contact email
+              schema:
+                type: object
+                properties:
+                  contactEmail:
+                    type: string
+                required:
+                  - contactEmail
+                additionalProperties: false
         "400":
           description: The request is invalid.
           headers:
@@ -425,21 +418,20 @@ paths:
         - $ref: "#/components/parameters/RequestId"
       responses:
         "200":
-          description:
-            def:
-              type: object
-              shape:
-                taxId:
-                  def:
-                    type: string
-                  type: string
-            type: object
+          description: Promoter Tax Id
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
           content:
             application/json:
-              schema: Promoter tax ID
+              schema:
+                type: object
+                properties:
+                  taxId:
+                    type: string
+                required:
+                  - taxId
+                additionalProperties: false
         "400":
           description: The request is invalid.
           headers:
