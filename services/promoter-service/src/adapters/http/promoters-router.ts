@@ -33,49 +33,39 @@ export function createPromotersRouter(deps: PromotersRouterDeps): Router {
   const router = Router();
   const { registerPromoter, updatePromoterProfile, getPromoterProfile, getTaxId } = deps;
 
-  router.post(
-    '/',
-    requireUser,
-    validate({ body: profileBodySchema }),
-    async (_req, res, next) => {
-      try {
-        const userId = identity(res).userId!;
-        const { taxId, contactEmail } = input<ProfileBody>(res).body;
+  router.post('/', requireUser, validate({ body: profileBodySchema }), async (_req, res, next) => {
+    try {
+      const userId = identity(res).userId!;
+      const { taxId, contactEmail } = input<ProfileBody>(res).body;
 
-        const result = await registerPromoter.execute({
-          userId,
-          taxId,
-          contactEmail,
-        });
+      const result = await registerPromoter.execute({
+        userId,
+        taxId,
+        contactEmail,
+      });
 
-        res.status(201).json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
 
-  router.put(
-    '/me',
-    requireUser,
-    validate({ body: profileBodySchema }),
-    async (_req, res, next) => {
-      try {
-        const userId = identity(res).userId!;
-        const { taxId, contactEmail } = input<ProfileBody>(res).body;
+  router.put('/me', requireUser, validate({ body: profileBodySchema }), async (_req, res, next) => {
+    try {
+      const userId = identity(res).userId!;
+      const { taxId, contactEmail } = input<ProfileBody>(res).body;
 
-        const result = await updatePromoterProfile.execute({
-          userId,
-          taxId,
-          contactEmail,
-        });
+      const result = await updatePromoterProfile.execute({
+        userId,
+        taxId,
+        contactEmail,
+      });
 
-        res.status(200).json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.get(
     '/:promoterId',

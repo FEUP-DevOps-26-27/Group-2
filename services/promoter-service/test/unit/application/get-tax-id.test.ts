@@ -53,8 +53,8 @@ describe('GetTaxId', () => {
   it('throws PromoterNotFoundError when owner requests non-existent promoter', async () => {
     const useCase = new GetTaxId(makeRepo());
 
-    await expect(
-      useCase.execute({ callerId: 'user-123', promoterId: 'user-123' }),
-    ).rejects.toThrow(PromoterNotFoundError);
+    await expect(useCase.execute({ callerId: 'user-123', promoterId: 'user-123' })).rejects.toThrow(
+      PromoterNotFoundError,
+    );
   });
 });

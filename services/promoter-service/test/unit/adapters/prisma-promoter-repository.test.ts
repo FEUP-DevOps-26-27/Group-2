@@ -2,7 +2,10 @@ import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client.
 import { describe, expect, it, vi } from 'vitest';
 
 import { PrismaPromoterRepository } from '../../../src/adapters/db/prisma-promoter-repository.js';
-import { ConcurrencyConflictError, TaxIdAlreadyRegisteredError } from '../../../src/domain/errors.js';
+import {
+  ConcurrencyConflictError,
+  TaxIdAlreadyRegisteredError,
+} from '../../../src/domain/errors.js';
 import { Promoter } from '../../../src/domain/promoter.js';
 import { PromoterProfile } from '../../../src/domain/promoter-profile.js';
 

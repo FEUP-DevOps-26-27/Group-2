@@ -50,12 +50,9 @@ const appDeps = {
   },
 };
 
-const publicServer = createApp({ ...appDeps, listener: 'public' }).listen(
-  config.PORT,
-  () => {
-    logger.info({ port: config.PORT }, 'promoter-service listening');
-  }
-);
+const publicServer = createApp({ ...appDeps, listener: 'public' }).listen(config.PORT, () => {
+  logger.info({ port: config.PORT }, 'promoter-service listening');
+});
 
 const internalServer = createApp({ ...appDeps, listener: 'internal' }).listen(
   config.INTERNAL_PORT,

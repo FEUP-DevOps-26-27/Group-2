@@ -18,4 +18,3 @@ export function createLogger({ level, nodeEnv }: LoggerOptions): Logger {
       : { formatters: { level: (label: string) => ({ level: label }) } }),
   });
 }
-
