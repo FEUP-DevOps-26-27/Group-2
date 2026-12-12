@@ -92,7 +92,7 @@ void tickets;
 void reviews;
 void placeCopyRefresh;
 
-const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER });
+const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER, jwksUrl: config.JWT_JWKS_URL });
 
 // Two listeners, one app each (ADR 0010): the public one takes bearer tokens only; the internal one
 // (private Docker network, not published) also takes X-Service-Name and serves the service-only routes.

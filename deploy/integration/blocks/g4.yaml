@@ -1,0 +1,7 @@
+# Group 4: their local platform (API Gateway on 127.0.0.1:8080, Users, RabbitMQ with every group's user),
+# straight from their repository, pinned to a commit. To update: change the SHA (keep it a full commit).
+# Blocker B7: their service names are not prefixed (db, users, gateway, broker...) and they publish fixed
+# host ports; fine here, but asked to change for the all-groups compose (docs/integration/cross-group-compose.md).
+include:
+  - path: https://github.com/FEUP-DevOps-26-27/group4.git#be9aaf089e160c80c5ddbd101e544da00e903349:compose.yaml
+    env_file: g4.env

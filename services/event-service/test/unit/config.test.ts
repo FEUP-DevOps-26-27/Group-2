@@ -84,6 +84,17 @@ describe('loadConfig', () => {
     );
   });
 
+  it('JWT_JWKS_URL is optional; empty counts as unset', () => {
+    expect(loadConfig(valid).JWT_JWKS_URL).toBeUndefined();
+    expect(loadConfig({ ...valid, JWT_JWKS_URL: '' }).JWT_JWKS_URL).toBeUndefined();
+    const url = 'http://host.docker.internal:8080/.well-known/jwks.json';
+    expect(loadConfig({ ...valid, JWT_JWKS_URL: url }).JWT_JWKS_URL).toBe(url);
+  });
+
+  it('rejects a JWT_JWKS_URL that is not a URL', () => {
+    expect(() => loadConfig({ ...valid, JWT_JWKS_URL: 'nope' })).toThrow(/JWT_JWKS_URL/);
+  });
+
   it('throws a clear error listing invalid vars', () => {
     expect(() => loadConfig({ PORT: 'abc', LOG_LEVEL: 'loud' })).toThrow(
       /Invalid environment variables.*PORT.*LOG_LEVEL/,
