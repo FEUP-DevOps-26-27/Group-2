@@ -5,6 +5,7 @@ import {
   BrokerUnavailableError,
   RabbitConnection,
 } from '../../../src/adapters/messaging/rabbit-connection.js';
+import { TOPOLOGY } from '../../../src/adapters/messaging/topology.js';
 import { RabbitPublisher } from '../../../src/adapters/messaging/rabbit-publisher.js';
 import { createLogger } from '../../../src/shared/logger.js';
 import { describeBroker } from '../../support/broker.js';
@@ -40,7 +41,7 @@ afterEach(async () => {
 });
 
 describeBroker('RabbitMQ connection and publisher', () => {
-  it('asserts the topology', async () => {
+  it('creates its queues on a broker with G4 permissions', async () => {
     const connection = track(new RabbitConnection(inject('brokerUrl'), logger, RETRY));
     connection.start();
     await waitFor(() => connection.isConnected());
@@ -49,8 +50,58 @@ describeBroker('RabbitMQ connection and publisher', () => {
     const channel = await raw.createChannel();
     await channel.checkExchange('events');
     await channel.checkExchange('places');
-    await channel.checkQueue('event-service.booking-cancelled');
-    await channel.checkQueue('event-service.booking-cancelled.dlq');
+    await channel.checkExchange('g2.dlx');
+    await channel.checkQueue('g2.event-service.booking-cancelled');
+    await channel.checkQueue('g2.event-service.booking-cancelled.dlq');
+  });
+
+  it("cannot declare other groups' exchanges as g2-events", async () => {
+    const raw = await rawConnect();
+    const channel = await raw.createChannel();
+    // The broker also closes the channel with an 'error' event; the rejection is what we assert.
+    channel.on('error', () => undefined);
+    await expect(channel.assertExchange('places', 'topic', { durable: true })).rejects.toThrow(
+      /ACCESS_REFUSED/,
+    );
+  });
+
+  it('keeps retrying, without throwing, when an exchange is missing', async () => {
+    const warnings: string[] = [];
+    const spy = {
+      ...logger,
+      warn: (...args: unknown[]) => {
+        warnings.push(
+          args.map((a) => (a instanceof Error ? a.message : JSON.stringify(a))).join(' '),
+        );
+      },
+    } as unknown as typeof logger;
+    const connection = track(
+      new RabbitConnection(inject('brokerUrl'), spy, RETRY, {
+        ...TOPOLOGY,
+        placesExchange: 'g2.missing',
+      }),
+    );
+
+    connection.start();
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+    expect(connection.isConnected()).toBe(false);
+    expect(warnings.length).toBeGreaterThan(1);
+    expect(warnings.some((w) => w.includes('g2.missing'))).toBe(true);
+  });
+
+  it('keeps retrying when the password is wrong', async () => {
+    const url = new URL(inject('brokerUrl'));
+    url.password = 'wrong-password';
+    const connection = track(new RabbitConnection(url.toString(), logger, RETRY));
+
+    expect(() => connection.start()).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+    expect(connection.isConnected()).toBe(false);
+    await expect(connection.readinessCheck().check()).rejects.toBeInstanceOf(
+      BrokerUnavailableError,
+    );
   });
 
   it('publishes with confirms to the events exchange', async () => {
@@ -60,7 +111,7 @@ describeBroker('RabbitMQ connection and publisher', () => {
 
     const raw = await rawConnect();
     const channel = await raw.createChannel();
-    const queue = `test.${randomUUID()}`;
+    const queue = `g2.test.${randomUUID()}`;
     await channel.assertQueue(queue, { autoDelete: true });
     await channel.bindQueue(queue, 'events', '#');
     const received: ConsumeMessage[] = [];

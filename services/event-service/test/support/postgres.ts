@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { RabbitMQContainer, type StartedRabbitMQContainer } from '@testcontainers/rabbitmq';
 import type { TestProject } from 'vitest/node';
@@ -23,22 +24,66 @@ async function startDatabase(): Promise<string> {
   return url;
 }
 
-async function startBroker(): Promise<string> {
+export interface BrokerUrls {
+  brokerUrl: string;
+  brokerG5Url: string;
+  brokerAdminUrl: string;
+}
+
+const BROKER_DEFINITIONS = fileURLToPath(
+  new URL('../../../../deploy/rabbitmq/definitions.json', import.meta.url),
+);
+const BROKER_CONF = fileURLToPath(
+  new URL('../../../../deploy/rabbitmq/rabbitmq.conf', import.meta.url),
+);
+
+function withLogin(url: string, username: string, password: string): string {
+  const parsed = new URL(url);
+  parsed.username = username;
+  parsed.password = password;
+  return parsed.toString();
+}
+
+// Group 4's definitions (users, permissions, exchanges) are loaded, so tests run under G4's rules.
+async function startBroker(): Promise<BrokerUrls> {
   const existing = process.env['TEST_BROKER_URL'];
-  if (existing) return existing;
-  broker = await new RabbitMQContainer('rabbitmq:4-alpine').start();
-  return broker.getAmqpUrl();
+  let g2: string;
+  if (existing) {
+    g2 = existing;
+  } else {
+    broker = await new RabbitMQContainer('rabbitmq:3.13-alpine')
+      .withCopyFilesToContainer([
+        { source: BROKER_DEFINITIONS, target: '/etc/rabbitmq/dcn-definitions.json' },
+        { source: BROKER_CONF, target: '/etc/rabbitmq/conf.d/20-dcn.conf' },
+      ])
+      .withStartupTimeout(120_000)
+      .start();
+    g2 = withLogin(
+      `amqp://${broker.getHost()}:${broker.getMappedPort(5672)}`,
+      'g2-events',
+      'local-g2-events-password',
+    );
+  }
+  return {
+    brokerUrl: g2,
+    brokerG5Url: withLogin(g2, 'g5-places', 'local-g5-places-password'),
+    brokerAdminUrl: withLogin(g2, 'dcn_admin', 'local-dev-password'),
+  };
 }
 
 export async function setup(project: TestProject): Promise<void> {
   if (process.env['SKIP_DB_TESTS'] === '1') {
     project.provide('databaseUrl', '');
     project.provide('brokerUrl', '');
+    project.provide('brokerG5Url', '');
+    project.provide('brokerAdminUrl', '');
     return;
   }
-  const [databaseUrl, brokerUrl] = await Promise.all([startDatabase(), startBroker()]);
+  const [databaseUrl, urls] = await Promise.all([startDatabase(), startBroker()]);
   project.provide('databaseUrl', databaseUrl);
-  project.provide('brokerUrl', brokerUrl);
+  project.provide('brokerUrl', urls.brokerUrl);
+  project.provide('brokerG5Url', urls.brokerG5Url);
+  project.provide('brokerAdminUrl', urls.brokerAdminUrl);
 }
 
 export async function teardown(): Promise<void> {
@@ -49,5 +94,7 @@ declare module 'vitest' {
   export interface ProvidedContext {
     databaseUrl: string;
     brokerUrl: string;
+    brokerG5Url: string;
+    brokerAdminUrl: string;
   }
 }

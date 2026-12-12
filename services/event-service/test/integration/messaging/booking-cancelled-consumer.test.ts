@@ -50,7 +50,10 @@ function validMessage(bookingId: string, messageId = randomUUID(), cancelledBy =
 
 const connections: RabbitConnection[] = [];
 let raw: ChannelModel | undefined;
+let admin: ChannelModel | undefined;
+// `channel` plays Group 5 (publishes into `places`); `adminChannel` inspects and purges queues.
 let channel: Channel;
+let adminChannel: Channel;
 
 async function startConsumer(
   handler: BookingCancelledHandler,
@@ -74,20 +77,22 @@ const send = (body: unknown, headers?: Record<string, string>) =>
     { persistent: true, headers },
   );
 
-const count = async (queue: string) => (await channel.checkQueue(queue)).messageCount;
+const count = async (queue: string) => (await adminChannel.checkQueue(queue)).messageCount;
 
 describeBroker('BookingCancelledConsumer', () => {
   beforeEach(async () => {
-    raw = await connect(inject('brokerUrl'));
+    raw = await connect(inject('brokerG5Url'));
     channel = await raw.createChannel();
+    admin = await connect(inject('brokerAdminUrl'));
+    adminChannel = await admin.createChannel();
     // The queues exist only once a connection has asserted the topology.
     const setup = new RabbitConnection(inject('brokerUrl'), logger, { initialMs: 50, maxMs: 200 });
     connections.push(setup);
     setup.start();
     await waitFor(() => setup.isConnected(), 15_000);
     await setup.close();
-    await channel.purgeQueue(TOPOLOGY.bookingCancelledQueue);
-    await channel.purgeQueue(TOPOLOGY.bookingCancelledDlq);
+    await adminChannel.purgeQueue(TOPOLOGY.bookingCancelledQueue);
+    await adminChannel.purgeQueue(TOPOLOGY.bookingCancelledDlq);
     await truncateAll(testPrisma());
   });
 
@@ -95,6 +100,8 @@ describeBroker('BookingCancelledConsumer', () => {
     await Promise.all(connections.splice(0).map((c) => c.close()));
     await raw?.close().catch(() => undefined);
     raw = undefined;
+    await admin?.close().catch(() => undefined);
+    admin = undefined;
   });
 
   it('valid message runs the handler and is acked', async () => {
@@ -131,6 +138,19 @@ describeBroker('BookingCancelledConsumer', () => {
     await waitFor(async () => (await count(TOPOLOGY.bookingCancelledDlq)) === 2);
     expect(calls).toBe(0);
     expect(await count(TOPOLOGY.bookingCancelledQueue)).toBe(0);
+  });
+
+  it('dead-letters through g2.dlx with the queue name as routing key', async () => {
+    await startConsumer({ execute: async () => undefined });
+
+    send('not json');
+
+    await waitFor(async () => (await count(TOPOLOGY.bookingCancelledDlq)) === 1);
+    const message = await adminChannel.get(TOPOLOGY.bookingCancelledDlq, { noAck: true });
+    expect(message).not.toBe(false);
+    if (message === false) return;
+    expect(message.fields.exchange).toBe('g2.dlx');
+    expect(message.fields.routingKey).toBe('g2.event-service.booking-cancelled');
   });
 
   it('handler failure: requeued once, then dead-lettered', async () => {
