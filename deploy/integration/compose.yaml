@@ -1,0 +1,20 @@
+# Our integrated system (rubric G3): Group 2 and the subsystems it depends on, from one configuration.
+#
+#   cd deploy/integration
+#   docker compose up -d --build --wait
+#   bash smoke.sh
+#   docker compose down -v
+#
+# Run it from this folder: it reads .env (COMPOSE_PROFILES) here, and Compose resolves the blocks'
+# env_file paths against the current folder.
+#
+# One block per group. To change a group's version or swap our mock for its real service, edit only that
+# group's block. What each block still waits for is listed in docs/integration/blockers.md.
+name: dcn-integration
+
+include:
+  - blocks/g4.yaml # Gateway, Users (tokens), broker: Group 4's own local platform, pinned
+  - blocks/g2.yaml # us (event + promoter services, edge), with mocks for G1/G3/G5 (blocker B6)
+  - blocks/g5.yaml # Places: placeholder until Group 5 publishes something includable (B6)
+  - blocks/g3.yaml # Ticketing & Billing: placeholder (B6)
+  - blocks/g1.yaml # Reviews: placeholder (B6)

@@ -1,4 +1,6 @@
 # Edge proxy: one base URL (G4's G2_URL) for the event and promoter services.
+# nginx template: the nginx image fills ${EVENT_UPSTREAM} and ${PROMOTER_UPSTREAM} from the environment at
+# start (so docker-compose.yml and deploy/compose.g2.yaml can use different service names).
 # Only the public listeners are reachable (3002, 3001). Never 3003/3004, /health/* or /metrics.
 # Exact-or-slash locations keep prefix boundaries (/eventsfoo, /meow, /promotersX -> 404).
 # proxy_pass has no URI part, so path and query string are forwarded unchanged; the
@@ -10,8 +12,8 @@ resolver 127.0.0.11 valid=10s;
 server {
   listen 8000;
 
-  set $event_upstream http://event-api:3002;
-  set $promoter_upstream http://promoter-api:3001;
+  set $event_upstream ${EVENT_UPSTREAM};
+  set $promoter_upstream ${PROMOTER_UPSTREAM};
 
   proxy_http_version 1.1;
   proxy_set_header Host $http_host;

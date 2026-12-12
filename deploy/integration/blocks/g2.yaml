@@ -1,0 +1,5 @@
+# Group 2 (us), with our mocks of Groups 1, 3 and 5. When a group's real service joins (its own block),
+# point the matching G2_*_API_URL in g2.env at it; drop the mocks profile once none is needed (B6).
+include:
+  - path: ../../compose.g2.yaml
+    env_file: g2.env

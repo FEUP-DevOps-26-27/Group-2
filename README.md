@@ -46,6 +46,24 @@ The `edge` service (http://localhost:8000, `EDGE_PORT`) is the one entry point f
 
 Dockerfiles are built with the repo root as context: `docker build -f services/<name>/Dockerfile .`.
 
+## Run Group 2 on your machine (other groups)
+
+`deploy/compose.g2.yaml` is our subsystem as a block for your own compose: every name starts with `g2-` and
+only `g2-edge` (the one base URL: `/events`, `/me`, `/promoters`) is published. Include it next to Group 4's
+platform; the defaults already use Group 4's `broker` and `gateway`:
+
+```yaml
+include:
+  - https://github.com/FEUP-DevOps-26-27/Group-2.git#<commit>:deploy/compose.g2.yaml
+```
+
+Group 4's Gateway reaches us with `G2_URL=http://g2-edge:8000`. Add `--profile mocks` to get our fakes of
+Groups 1, 3 and 5. Images: `ghcr.io/feup-devops-26-27/group-2/*:main` (or `docker compose up --build`).
+Our own integrated system (Group 4's platform + us) is `deploy/integration/` (`cd deploy/integration &&
+docker compose up -d --build --wait && bash smoke.sh`), also run in CI. Rules for combining every group:
+[docs/integration/cross-group-compose.md](docs/integration/cross-group-compose.md). What still waits on
+someone: [docs/integration/blockers.md](docs/integration/blockers.md).
+
 ## Scripts
 
 Run from the root (each runs in every workspace that defines it) or per workspace with `-w <path>`.
