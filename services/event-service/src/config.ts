@@ -18,6 +18,9 @@ const envSchema = z.object({
   // Issuer (`iss`) of the user tokens: Group 4's API Gateway URL. Its keys are read from
   // `${JWT_ISSUER}/.well-known/jwks.json`.
   JWT_ISSUER: z.url(),
+  // Where to fetch those keys when the issuer's host is not reachable from here (e.g. G4's local
+  // Gateway from inside Docker). Unset: `${JWT_ISSUER}/.well-known/jwks.json` (an empty value counts as unset).
+  JWT_JWKS_URL: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
 
   // Tracing is off unless the OTLP endpoint is set (an empty value counts as unset).
   OTEL_EXPORTER_OTLP_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),

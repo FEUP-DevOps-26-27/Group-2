@@ -40,7 +40,9 @@ docker compose up --build
 npm run dev -w services/event-service
 ```
 
-The same command starts the observability stack (metrics, traces, logs in Grafana on http://localhost:3000), see [observability/README.md](observability/README.md). `docker compose down` keeps the data (named volumes); `down -v` deletes it.
+The same command starts the observability stack (metrics, traces, logs in Grafana on http://localhost:3000), see [observability/README.md](observability/README.md). `docker compose down` keeps the data (named volumes); `down -v` deletes it. Run `docker compose down -v` once after upgrading from the old `guest` broker.
+
+The `edge` service (http://localhost:8000, `EDGE_PORT`) is the one entry point for Group 4's Gateway: `/events` and `/me` go to the event service, `/promoters` to the promoter service. The local broker is a copy of Group 4's; its management UI is at http://localhost:15672 (`dcn_admin` / `local-dev-password`). To run against Group 4's real local platform, see [docs/integration/group4-local.md](docs/integration/group4-local.md).
 
 Dockerfiles are built with the repo root as context: `docker build -f services/<name>/Dockerfile .`.
 

@@ -265,7 +265,7 @@ describeBroker('OutboxRelay with RabbitMQ', () => {
     const raw = await connect(inject('brokerUrl'));
     try {
       const channel = await raw.createChannel();
-      const queue = `test.${randomUUID()}`;
+      const queue = `g2.test.${randomUUID()}`;
       await channel.assertQueue(queue, { autoDelete: true });
       await channel.bindQueue(queue, 'events', 'EventPublished');
       const received: ConsumeMessage[] = [];
@@ -319,7 +319,7 @@ describeBroker('OutboxRelay with RabbitMQ', () => {
     const raw = await connect(inject('brokerUrl'));
     try {
       const channel = await raw.createChannel();
-      const queue = `test.${randomUUID()}`;
+      const queue = `g2.test.${randomUUID()}`;
       await channel.assertQueue(queue, { autoDelete: true });
       await channel.bindQueue(queue, 'events', 'EventPublished');
       const received: ConsumeMessage[] = [];
@@ -362,7 +362,7 @@ describeBroker('OutboxRelay with RabbitMQ', () => {
     const raw = await connect(inject('brokerUrl'));
     try {
       const channel = await raw.createChannel();
-      const queue = `test.${randomUUID()}`;
+      const queue = `g2.test.${randomUUID()}`;
       await channel.assertQueue(queue, { autoDelete: true });
       await channel.bindQueue(queue, 'events', 'EventPublished');
       const received: ConsumeMessage[] = [];

@@ -6,3 +6,4 @@ docs/
 services/*/src/generated/
 openapi/
 .superpowers/
+deploy/rabbitmq/definitions.json

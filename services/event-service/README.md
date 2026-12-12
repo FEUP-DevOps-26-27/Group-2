@@ -118,14 +118,14 @@ Locally, get a token from the mocks: `curl -X POST localhost:4000/users/token -H
 
 The consumer reads `BookingCancelled` from the `places` exchange and cancels the event. It is idempotent
 (`processed_message`), dead-letters invalid messages and retries a failing handler once; see
-[ADR 0008](../../docs/adr/0008-idempotent-consumer-and-dead-letter-queue.md). Exchanges, queues, intervals and
+[ADR 0008](../../docs/adr/0008-idempotent-consumer-and-dead-letter-queue.md). Exchanges (owned by Group 4's broker and only checked), queues, intervals and
 backoff are constants in `adapters/messaging/`, not env vars.
 
 If the broker is down the worker keeps running: the relay leaves rows unpublished and records the attempts, the
 connection retries with backoff, and everything resumes by itself on reconnect. The worker also serves
 `/health/live` and `/health/ready` on `PORT` (ready needs the database and the broker). Dead-lettered messages sit in
 the dead-letter queue (see `adapters/messaging/topology.ts`) until someone inspects them, for example in the
-RabbitMQ management UI at http://localhost:15672 (guest/guest).
+RabbitMQ management UI at http://localhost:15672 (dcn_admin / local-dev-password).
 
 ## Layout
 

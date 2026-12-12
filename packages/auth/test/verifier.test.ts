@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SignJWT } from 'jose';
 import { createTestIssuer, type TestIssuer } from '../src/testing.js';
@@ -112,6 +114,35 @@ describe('createJwtVerifier', () => {
 
   it('defaults to the issuer JWKS (remote key set)', () => {
     expect(() => createJwtVerifier({ issuer: ISSUER })).not.toThrow();
+  });
+
+  it('fetches keys from jwksUrl when given, while still checking iss against issuer', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/keys.json') {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify(issuer.jwks));
+      } else {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const remote = createJwtVerifier({
+        issuer: 'http://localhost:8080',
+        jwksUrl: `http://127.0.0.1:${port}/keys.json`,
+      });
+      const ok = await issuer.sign({ sub: USER_ID, issuer: 'http://localhost:8080' });
+      await expect(remote.verify(ok)).resolves.toMatchObject({ userId: USER_ID });
+      const other = await issuer.sign({ sub: USER_ID, issuer: 'http://other' });
+      await expect(remote.verify(other)).rejects.toMatchObject({
+        name: 'InvalidTokenError',
+        reason: 'wrong-issuer',
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('keeps the cause and never puts the token in the message', async () => {
