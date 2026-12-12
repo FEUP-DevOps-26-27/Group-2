@@ -18,6 +18,7 @@ import { BookPlace } from '../../../src/application/commands/book-place.js';
 import { ConcurrencyConflictError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import type { TransactionContext, UnitOfWork } from '../../../src/application/ports.js';
+import { FindEvents } from '../../../src/application/queries/find-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { asUser, testVerifier } from '../../support/auth.js';
 import { createLogger } from '../../../src/shared/logger.js';
@@ -96,6 +97,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
       documentedRoutes: eventsRouteDefinitions,
       verifier: testVerifier,
       routes: eventsRoutes({
+        findEvents: new FindEvents(repository),
         requestPlaces: new RequestPlaces(repository, places),
         bookPlace: new BookPlace(
           repository,

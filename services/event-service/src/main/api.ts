@@ -15,6 +15,7 @@ import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookPlace } from '../application/commands/book-place.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
+import { FindEvents } from '../application/queries/find-events.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
 import { PlaceCopyRefresh } from '../application/place-copy-refresh.js';
 import { loadConfig } from '../config.js';
@@ -82,9 +83,10 @@ const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logge
 // with createEvent = new CreateEvent(unitOfWork, integrationEvents),
 //      bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
 //      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
+const findEvents = new FindEvents(events);
 const requestPlaces = new RequestPlaces(events, places);
 const bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow);
-const routes: BoundRoute[] = [...eventsRoutes({ requestPlaces, bookPlace })];
+const routes: BoundRoute[] = [...eventsRoutes({ findEvents, requestPlaces, bookPlace })];
 void promoters;
 void tickets;
 void reviews;

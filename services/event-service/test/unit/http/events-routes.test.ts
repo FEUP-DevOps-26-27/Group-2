@@ -7,6 +7,7 @@ import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
+import { FindEvents } from '../../../src/application/queries/find-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { Venue } from '../../../src/domain/place.js';
 import { aDraft, anEvent } from '../../support/events.js';
@@ -19,7 +20,7 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (requestPlaces, bookPlace)', () => {
+describe('events routes (findEvents, requestPlaces, bookPlace)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   let places: FakePlaces;
@@ -34,6 +35,7 @@ describe('events routes (requestPlaces, bookPlace)', () => {
     );
     store = new InMemoryEvents(draft, published);
     const routes = eventsRoutes({
+      findEvents: new FindEvents(store),
       requestPlaces: new RequestPlaces(store, places),
       bookPlace: new BookPlace(
         store,
@@ -184,6 +186,22 @@ describe('events routes (requestPlaces, bookPlace)', () => {
     it('503 when Places is unavailable', async () => {
       places.bookFailure = new DependencyUnavailableError('places');
       expect((await put(draft.eventId, { placeId: VENUE_ID })).status).toBe(503);
+    });
+  });
+
+  describe('GET /events', () => {
+    it('200 publicly with PUBLISHED events only, supporting filters and pagination', async () => {
+      const res = await request(app).get('/events?category=MUSIC&city=Porto&page=1&limit=10');
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(1);
+      expect(res.body.items[0].eventId).toBe(published.eventId);
+    });
+
+    it('400 for invalid category, date, page, or limit', async () => {
+      expect((await request(app).get('/events?category=NOPE')).status).toBe(400);
+      expect((await request(app).get('/events?from=not-a-date')).status).toBe(400);
+      expect((await request(app).get('/events?page=0')).status).toBe(400);
+      expect((await request(app).get('/events?limit=101')).status).toBe(400);
     });
   });
 });

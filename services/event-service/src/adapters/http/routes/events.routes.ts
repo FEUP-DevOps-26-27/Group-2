@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import type { BookPlace } from '../../../application/commands/book-place.js';
+import type { FindEvents } from '../../../application/queries/find-events.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
+import type { EventCategoryValue } from '../../../domain/event-details.js';
+import { EVENT_STATUSES } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
 import { bind, defineRoute, jsonResponse, problemResponse, type BoundRoute } from '../route.js';
+import { queryInteger } from '../validate.js';
 
 const eventParams = z.object({ eventId: z.uuid() });
 
@@ -20,6 +24,37 @@ const bookedPlaceSchema = z.object({
   reservationId: z.string(),
   placeName: z.string(),
   city: z.string(),
+});
+
+const eventSchema = z
+  .object({
+    eventId: z.string(),
+    promoterId: z.string(),
+    title: z.string(),
+    description: z.string(),
+    category: z.enum([
+      'MUSIC',
+      'THEATER',
+      'SPORTS',
+      'CONFERENCE',
+      'OTHER',
+    ] as const satisfies readonly EventCategoryValue[]),
+    minAge: z.int().nullable(),
+    maxTickets: z.int(),
+    status: z.enum(EVENT_STATUSES),
+    placeId: z.string().nullable(),
+    placeName: z.string().nullable(),
+    city: z.string().nullable(),
+    startDateTime: z.string(),
+    endDateTime: z.string(),
+  })
+  .meta({ id: 'Event' });
+
+const eventPageSchema = z.object({
+  items: z.array(eventSchema),
+  total: z.int().nonnegative(),
+  page: z.int().min(1),
+  limit: z.int().min(1),
 });
 
 export const requestPlacesRoute = defineRoute({
@@ -79,9 +114,49 @@ export const bookPlaceRoute = defineRoute({
   },
 });
 
-export const eventsRouteDefinitions = [requestPlacesRoute, bookPlaceRoute];
+export const findEventsRoute = defineRoute({
+  operationId: 'findEvents',
+  method: 'get',
+  path: '/events',
+  summary: 'Search public PUBLISHED events',
+  description:
+    'Returns a page of PUBLISHED events, optionally filtered by category, city, and start date range. No dependency on any external service.',
+  tags: ['Events'],
+  auth: 'public',
+  request: {
+    query: z.object({
+      category: z
+        .enum([
+          'MUSIC',
+          'THEATER',
+          'SPORTS',
+          'CONFERENCE',
+          'OTHER',
+        ] as const satisfies readonly EventCategoryValue[])
+        .optional(),
+      city: z.string().trim().min(1).optional(),
+      from: z.iso
+        .datetime({ offset: true })
+        .transform((s) => new Date(s))
+        .optional(),
+      to: z.iso
+        .datetime({ offset: true })
+        .transform((s) => new Date(s))
+        .optional(),
+      page: queryInteger.pipe(z.number().min(1)).default(1),
+      limit: queryInteger.pipe(z.number().min(1).max(100)).default(20),
+    }),
+  },
+  responses: {
+    200: jsonResponse(eventPageSchema, 'A page of published events.'),
+    400: problemResponse('Invalid query parameters.'),
+  },
+});
+
+export const eventsRouteDefinitions = [findEventsRoute, requestPlacesRoute, bookPlaceRoute];
 
 export interface EventsUseCases {
+  findEvents: FindEvents;
   requestPlaces: RequestPlaces;
   bookPlace: BookPlace;
 }
@@ -89,6 +164,19 @@ export interface EventsUseCases {
 /** Binds the event routes to their use cases (called by the composition root). */
 export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
   return [
+    bind(findEventsRoute, async ({ query }, res) => {
+      res.json(
+        await useCases.findEvents.execute(
+          {
+            ...(query.category !== undefined ? { category: query.category } : {}),
+            ...(query.city !== undefined ? { city: query.city } : {}),
+            ...(query.from !== undefined ? { from: query.from } : {}),
+            ...(query.to !== undefined ? { to: query.to } : {}),
+          },
+          { page: query.page, limit: query.limit },
+        ),
+      );
+    }),
     bind(requestPlacesRoute, async ({ params, query }, res) => {
       const { userId } = identity(res);
       res.json(await useCases.requestPlaces.execute(params.eventId, userId!, query.city));
