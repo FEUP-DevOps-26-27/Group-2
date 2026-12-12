@@ -16,6 +16,8 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: 3001
+      JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
+      JWT_JWKS_URL: ${JWT_JWKS_URL:-}
       DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
     depends_on:
       promoter-db:
@@ -67,6 +69,7 @@ services:
       DATABASE_URL: ${EVENT_DATABASE_URL:-postgresql://postgres:postgres@event-db:5432/event}
       # Issuer of the user tokens; locally the tokens come from the mocks (POST /users/token).
       JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
+      JWT_JWKS_URL: ${JWT_JWKS_URL:-}
       BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
       PROMOTER_SERVICE_URL: ${PROMOTER_SERVICE_URL:-http://promoter-api:3001}
       PLACES_API_URL: ${PLACES_API_URL:-http://mocks:4000/places}
