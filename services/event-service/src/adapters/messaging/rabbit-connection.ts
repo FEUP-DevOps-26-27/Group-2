@@ -1,7 +1,7 @@
 import { connect, type Channel, type ChannelModel, type ConfirmChannel } from 'amqplib';
 import type { ReadinessCheck } from '../http/app.js';
 import type { Logger } from '../../shared/logger.js';
-import { Topology } from './topology.js';
+import { TOPOLOGY, Topology, type TopologyNames } from './topology.js';
 
 export class BrokerUnavailableError extends Error {
   constructor(message = 'Message broker is not connected') {
@@ -48,6 +48,7 @@ export class RabbitConnection {
       initialMs: RabbitConnection.INITIAL_RETRY_MS,
       maxMs: RabbitConnection.MAX_RETRY_MS,
     },
+    private readonly topology: TopologyNames = TOPOLOGY,
   ) {
     this.initialMs = retry.initialMs;
     this.maxMs = retry.maxMs;
@@ -108,7 +109,8 @@ export class RabbitConnection {
     if (this.closed || this.attempt) return;
     this.attempt = this.connectOnce()
       .catch((error: unknown) => {
-        this.logger.warn({ err: error }, 'broker connection attempt failed');
+        const reason = error instanceof Error ? error.message : String(error);
+        this.logger.warn({ err: error }, `broker connection attempt failed: ${reason}`);
         this.scheduleReconnect();
       })
       .finally(() => {
@@ -127,7 +129,7 @@ export class RabbitConnection {
       this.watch(session, publish);
       this.watch(session, consume);
       session.channels = { publish, consume };
-      await Topology.assert(publish);
+      await Topology.assert(publish, this.topology);
       for (const handler of this.handlers) await handler(session.channels);
     } catch (error) {
       session.failed = true;

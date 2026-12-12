@@ -20,7 +20,7 @@ and the outbox row; a message whose id is already there is acknowledged and igno
 - A handler failure (for example the database is briefly down) is requeued once; if it fails again the message
   is dead-lettered.
 
-Dead-lettered messages go through the `event-service.dlx` exchange to `event-service.booking-cancelled.dlq`.
+Dead-lettered messages go through the `g2.dlx` exchange to `g2.event-service.booking-cancelled.dlq`.
 
 ## Alternatives considered
 
@@ -40,3 +40,11 @@ Dead-lettered messages go through the `event-service.dlx` exchange to `event-ser
 
 Spec §4.2; infrastructure design (2026-12-05) §5 PR 3;
 `src/adapters/messaging/booking-cancelled-consumer.ts`, `src/application/commands/handle-booking-cancelled.ts`.
+
+## Update 2026-12-12
+
+The decision above stands. Only names and ownership changed, to follow Group 4's broker rules:
+
+- The queue is `g2.event-service.booking-cancelled` and its dead-letter queue is `g2.event-service.booking-cancelled.dlq`.
+- The dead-letter exchange is Group 4's `g2.dlx`, a direct exchange. A dead-lettered message is routed with the queue name as the routing key.
+- Exchanges (`events`, `places`, `g2.dlx`) are owned by Group 4's broker. The service only checks that they exist and never declares them.

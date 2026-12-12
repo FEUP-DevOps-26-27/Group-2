@@ -1,0 +1,6 @@
+# Group 3 (Ticketing & Billing). Placeholder (blocker B6): they publish no images and no includable compose yet, so our mocks
+# stand in (g2-mocks, in blocks/g2.yaml). When they do, replace this file with:
+#   include:
+#     - path: https://github.com/FEUP-DevOps-26-27/<their repo>.git#<full commit>:<their compose file>
+# and point the matching G2_*_API_URL in g2.env at their service.
+services: {}
