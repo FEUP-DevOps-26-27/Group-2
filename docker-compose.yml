@@ -116,6 +116,25 @@ services:
       timeout: 5s
       retries: 5
 
+  # One base URL for Group 4's Gateway (G2_URL): /events, /me -> event-api, /promoters -> promoter-api.
+  # Health and metrics are not proxied. Config: deploy/edge/nginx.conf.
+  edge:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./deploy/edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - '${EDGE_PORT:-8000}:8000'
+    depends_on:
+      event-api:
+        condition: service_started
+      promoter-api:
+        condition: service_started
+    healthcheck:
+      test: ['CMD-SHELL', 'nginx -t || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   # Applies the Prisma migrations, then exits. event-api starts only after it succeeds.
   event-migrate:
     build:
