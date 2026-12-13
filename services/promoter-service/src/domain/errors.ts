@@ -55,6 +55,19 @@ export class PromoterNotFoundError extends DomainError {
   }
 }
 
+/** updatePromoterProfile: the caller is not registered as a promoter (spec §7). */
+export class NotAPromoterError extends DomainError {
+  constructor() {
+    super('forbidden', 'not-a-promoter', 'User is not registered as a promoter');
+  }
+}
+
+export class ConcurrencyConflictError extends DomainError {
+  constructor(promoterId: string) {
+    super('conflict', 'concurrency-conflict', `Promoter ${promoterId} was modified concurrently`);
+  }
+}
+
 /** getTaxId: the caller is neither the promoter nor the Group 3 service (spec §2.1). */
 export class TaxIdAccessDeniedError extends DomainError {
   constructor() {

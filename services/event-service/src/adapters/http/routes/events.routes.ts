@@ -1,10 +1,17 @@
 import { z } from 'zod';
 import type { BookPlace } from '../../../application/commands/book-place.js';
+import type { CreateEvent } from '../../../application/commands/create-event.js';
+import type { CancelEvent } from '../../../application/commands/cancel-event.js';
+import type { DeleteEvent } from '../../../application/commands/delete-event.js';
+import type { PublishEvent } from '../../../application/commands/publish-event.js';
+import type { PostponeEvent } from '../../../application/commands/postpone-event.js';
+import type { UpdateEvent } from '../../../application/commands/update-event.js';
 import type { GetEventDetails } from '../../../application/queries/get-event-details.js';
+import type { GetReviewEligibility } from '../../../application/queries/get-review-eligibility.js';
 import type { ListMyEvents } from '../../../application/queries/list-my-events.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
 import type { EventCategoryValue } from '../../../domain/event-details.js';
-import { EVENT_STATUSES } from '../../../domain/event-lifecycle.js';
+import { CancellationReason, EVENT_STATUSES } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
 import { bind, defineRoute, jsonResponse, problemResponse, type BoundRoute } from '../route.js';
 import { queryInteger } from '../validate.js';
@@ -56,6 +63,40 @@ const eventPageSchema = z.object({
   total: z.int().nonnegative(),
   page: z.int().min(1),
   limit: z.int().min(1),
+});
+
+const createEventBody = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(5000),
+  category: z.enum(['MUSIC', 'THEATER', 'SPORTS', 'CONFERENCE', 'OTHER']),
+  maxTickets: z.int().positive(),
+  startDateTime: z.iso.datetime({ offset: true }).describe('Must be in the future.'),
+  endDateTime: z.iso.datetime({ offset: true }).describe('Must be after startDateTime.'),
+  minAge: z.int().nonnegative().optional(),
+});
+
+export const createEventRoute = defineRoute({
+  operationId: 'createEvent',
+  method: 'post',
+  path: '/events',
+  summary: 'Create a DRAFT event',
+  description:
+    'Creates an event in the DRAFT state, owned by the caller and without a place. The Promoter service confirms synchronously that the caller is a promoter.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: { body: createEventBody },
+  responses: {
+    201: jsonResponse(z.object({ eventId: z.uuid() }), 'The event was created as a DRAFT.'),
+    400: problemResponse(
+      'Invalid body: unknown category, maxTickets <= 0, minAge < 0, startDateTime not before endDateTime or not in the future.',
+    ),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the Promoter service does not know the caller.',
+    ),
+    503: problemResponse('The Promoter service is unavailable.'),
+  },
 });
 
 export const requestPlacesRoute = defineRoute({
@@ -156,23 +197,229 @@ export const listMyEventsRoute = defineRoute({
   },
 });
 
+export const cancelEventRoute = defineRoute({
+  operationId: 'cancelEvent',
+  method: 'post',
+  path: '/events/:eventId/cancel',
+  summary: 'Cancel a PUBLISHED event',
+  description:
+    'Transitions a PUBLISHED event to CANCELLED and writes EventCancelled to the outbox. Owner only, PUBLISHED only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  request: {
+    params: eventParams,
+    body: z.object({
+      reason: z.string().trim().min(1).max(CancellationReason.MAX_LENGTH),
+    }),
+  },
+  responses: {
+    204: { description: 'The event is cancelled.' },
+    400: problemResponse('Invalid event id or cancellation reason.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse('The event is not PUBLISHED, or was changed concurrently.'),
+  },
+});
+
+export const deleteEventRoute = defineRoute({
+  operationId: 'deleteEvent',
+  method: 'delete',
+  path: '/events/:eventId',
+  summary: 'Delete a DRAFT event',
+  description:
+    'Cancels the booking with Places (Group 5) if the event has one, then removes the event. Owner only, DRAFT only. If Places is unavailable the event is kept (503).',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: { params: eventParams },
+  responses: {
+    204: { description: 'The event is deleted.' },
+    400: problemResponse('Invalid event id.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse('The event is not a DRAFT, or was changed concurrently.'),
+    503: problemResponse('Places is unavailable; the event was not deleted.'),
+  },
+});
+
+export const publishEventRoute = defineRoute({
+  operationId: 'publishEvent',
+  method: 'post',
+  path: '/events/:eventId/publish',
+  summary: 'Publish a DRAFT event',
+  description:
+    'Transitions a DRAFT with a booked place and a start in the future to PUBLISHED. Reads the venue from Places (Group 5) to check that its capacity holds maxTickets and to refresh the place name and city, then writes EventPublished to the outbox in the same transaction. Owner only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: { params: eventParams },
+  responses: {
+    204: { description: 'The event is published.' },
+    400: problemResponse('Invalid event id.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse(
+      'The event is not a DRAFT, has no booked place, has already started, the place holds fewer people than maxTickets, or the event was changed concurrently.',
+    ),
+    422: problemResponse('Places does not know the booked venue.'),
+    503: problemResponse('Places is unavailable.'),
+  },
+});
+
+export const postponeEventRoute = defineRoute({
+  operationId: 'postponeEvent',
+  method: 'post',
+  path: '/events/:eventId/postpone',
+  summary: 'Postpone a PUBLISHED event',
+  description:
+    'Gives a PUBLISHED event new dates; it stays PUBLISHED. If the booked days (Europe/Lisbon) change, the same venue is rebooked with Places (Group 5) for the new days and the event keeps the new booking; if only the time changes, Places is not called. EventPostponed is written to the outbox in the same transaction. Owner only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: {
+    params: eventParams,
+    body: z.object({
+      newStartDateTime: z.iso.datetime({ offset: true }).describe('Must be before newEndDateTime.'),
+      newEndDateTime: z.iso.datetime({ offset: true }).describe('Must be in the future.'),
+    }),
+  },
+  responses: {
+    204: { description: 'The event has the new dates (and the new booking, after a Rebooking).' },
+    400: problemResponse(
+      'Invalid event id or body: newStartDateTime not before newEndDateTime, or newEndDateTime not in the future.',
+    ),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse(
+      'The event is not PUBLISHED, Places refuses the Rebooking (for example the days are taken), or the event was changed concurrently.',
+    ),
+    422: problemResponse('Places refuses the Rebooking as invalid.'),
+    503: problemResponse('Places is unavailable.'),
+  },
+});
+
+export const updateEventRoute = defineRoute({
+  operationId: 'updateEvent',
+  method: 'put',
+  path: '/events/:eventId',
+  summary: 'Update a DRAFT or PUBLISHED event',
+  description:
+    'Replaces title, description, category, maxTickets and minAge (left out = no minimum age). A placeId other than the current one books that venue with Places (Group 5) for the event days: a Booking if the event has none, a Rebooking if it has one. maxTickets must fit the capacity of the place and, while PUBLISHED, cover the tickets already taken (Tickets, Group 3). A PUBLISHED event writes EventPlaceChanged (new place) or EventUpdated (new title or maxTickets) to the outbox in the same transaction. Dates change only through postponeEvent. Owner only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: {
+    params: eventParams,
+    body: z.object({
+      title: z.string().trim().min(1).max(200),
+      description: z.string().max(5000),
+      category: z.enum(['MUSIC', 'THEATER', 'SPORTS', 'CONFERENCE', 'OTHER']),
+      maxTickets: z.int().positive(),
+      minAge: z.int().nonnegative().nullable().optional(),
+      placeId: z
+        .uuid()
+        .optional()
+        .describe('The venue the event must have; the current one, or none, keeps the place.'),
+    }),
+  },
+  responses: {
+    204: { description: 'The event is updated.' },
+    400: problemResponse('Invalid event id or body.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse(
+      'The event is not DRAFT or PUBLISHED, maxTickets exceeds the capacity of the place or is below the tickets already taken, Places refuses the booking (for example the days are taken), or the event was changed concurrently.',
+    ),
+    422: problemResponse('Places does not know the venue or refuses the booking as invalid.'),
+    503: problemResponse('Places or Tickets is unavailable.'),
+  },
+});
+
+export const getReviewEligibilityRoute = defineRoute({
+  operationId: 'getReviewEligibility',
+  method: 'get',
+  path: '/events/review-eligibility',
+  summary: 'May a user review a place as its promoter',
+  description:
+    'Eligible when the user (the promoterId) has at least one COMPLETED event at the venue (Places venue id, the event placeId). Computed from our own events; a user who is not a promoter or has no events gets false. Reviews (Group 1) only.',
+  tags: ['Events'],
+  auth: { services: ['reviews'] },
+  request: {
+    query: z.object({
+      venueId: z.uuid().describe('Venue id from Places (Group 5).'),
+      userId: z.string().trim().min(1).describe('User id from Users (Group 4).'),
+    }),
+  },
+  responses: {
+    200: jsonResponse(
+      z.object({ eligible: z.boolean() }),
+      'Whether the user may review the place as its promoter.',
+    ),
+    400: problemResponse('venueId or userId is missing or invalid.'),
+    401: problemResponse('Missing X-Service-Name.'),
+    403: problemResponse('The calling service is not Reviews.'),
+  },
+});
+
 export const eventsRouteDefinitions = [
+  getReviewEligibilityRoute,
   getEventDetailsRoute,
   listMyEventsRoute,
+  createEventRoute,
   requestPlacesRoute,
   bookPlaceRoute,
+  cancelEventRoute,
+  deleteEventRoute,
+  publishEventRoute,
+  postponeEventRoute,
+  updateEventRoute,
 ];
 
 export interface EventsUseCases {
+  getReviewEligibility: GetReviewEligibility;
   getEventDetails: GetEventDetails;
   listMyEvents: ListMyEvents;
+  createEvent: CreateEvent;
   requestPlaces: RequestPlaces;
   bookPlace: BookPlace;
+  cancelEvent: CancelEvent;
+  deleteEvent: DeleteEvent;
+  publishEvent: PublishEvent;
+  postponeEvent: PostponeEvent;
+  updateEvent: UpdateEvent;
 }
 
 /** Binds the event routes to their use cases (called by the composition root). */
 export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
   return [
+    // Before any GET /events/:eventId, so `review-eligibility` is not read as an event id.
+    bind(getReviewEligibilityRoute, async ({ query }, res) => {
+      res.json(await useCases.getReviewEligibility.execute(query.venueId, query.userId));
+    }),
+    bind(createEventRoute, async ({ body }, res) => {
+      const { userId } = identity(res);
+      const created = await useCases.createEvent.execute(userId!, {
+        ...body,
+        startDateTime: new Date(body.startDateTime),
+        endDateTime: new Date(body.endDateTime),
+      });
+      res.status(201).json(created);
+    }),
     bind(getEventDetailsRoute, async ({ params }, res) => {
       res.json(await useCases.getEventDetails.execute(params.eventId, identity(res).userId));
     }),
@@ -192,6 +439,36 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
     bind(bookPlaceRoute, async ({ params, body }, res) => {
       const { userId } = identity(res);
       res.json(await useCases.bookPlace.execute(params.eventId, userId!, body.placeId));
+    }),
+    bind(cancelEventRoute, async ({ params, body }, res) => {
+      const { userId } = identity(res);
+      await useCases.cancelEvent.execute(params.eventId, userId!, body.reason);
+      res.status(204).end();
+    }),
+    bind(deleteEventRoute, async ({ params }, res) => {
+      const { userId } = identity(res);
+      await useCases.deleteEvent.execute(params.eventId, userId!);
+      res.status(204).end();
+    }),
+    bind(publishEventRoute, async ({ params }, res) => {
+      const { userId } = identity(res);
+      await useCases.publishEvent.execute(params.eventId, userId!);
+      res.status(204).end();
+    }),
+    bind(postponeEventRoute, async ({ params, body }, res) => {
+      const { userId } = identity(res);
+      await useCases.postponeEvent.execute(
+        params.eventId,
+        userId!,
+        new Date(body.newStartDateTime),
+        new Date(body.newEndDateTime),
+      );
+      res.status(204).end();
+    }),
+    bind(updateEventRoute, async ({ params, body }, res) => {
+      const { userId } = identity(res);
+      await useCases.updateEvent.execute(params.eventId, userId!, body);
+      res.status(204).end();
     }),
   ];
 }

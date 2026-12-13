@@ -38,6 +38,11 @@ export interface EventRepository {
    * Otherwise throws `ConcurrencyConflictError`. Every write to an existing event goes through here.
    */
   update(event: Event): Promise<void>;
+  /**
+   * Removes the event only if the stored version equals `event.version`.
+   * Otherwise throws `ConcurrencyConflictError`.
+   */
+  delete(event: Event): Promise<void>;
   search(filters: EventSearchFilters, page: Page): Promise<PageResult<Event>>;
   /** listMyEvents: the promoter's events, optionally of one status. */
   listByPromoter(

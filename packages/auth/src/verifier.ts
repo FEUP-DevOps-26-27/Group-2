@@ -39,6 +39,12 @@ export interface JwtVerifierOptions {
   audience?: string;
   /** Signing keys. Defaults to the issuer's JWKS (cached, refetched when a `kid` is unknown). */
   keys?: JWTVerifyGetKey;
+  /**
+   * Where to fetch the keys when `keys` is not given. Defaults to `jwksUrlFor(issuer)`. For when the
+   * issuer's host is not reachable from here, e.g. G4's local Gateway from inside Docker. `iss` is
+   * still checked against `issuer`.
+   */
+  jwksUrl?: string;
 }
 
 export interface JwtVerifier {
@@ -62,7 +68,7 @@ function reasonOf(err: unknown): InvalidTokenReason {
 
 export function createJwtVerifier(options: JwtVerifierOptions): JwtVerifier {
   const { issuer, audience = JWT_AUDIENCE } = options;
-  const keys = options.keys ?? createRemoteJWKSet(new URL(jwksUrlFor(issuer)));
+  const keys = options.keys ?? createRemoteJWKSet(new URL(options.jwksUrl ?? jwksUrlFor(issuer)));
   return {
     async verify(token) {
       let payload;

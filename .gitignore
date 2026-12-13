@@ -4,6 +4,8 @@ coverage
 .env
 .env.*
 !.env.example
+# No secrets: only COMPOSE_PROFILES for the integrated compose.
+!deploy/integration/.env
 *.log
 .DS_Store
 docker-compose.override.yml

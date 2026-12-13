@@ -1,0 +1,186 @@
+# Group 2 (Promoters & Events) as a block other groups can include in their own compose:
+#
+#   include:
+#     - path: https://github.com/FEUP-DevOps-26-27/Group-2.git#<commit>:deploy/compose.g2.yaml
+#
+# Every name starts with `g2-`, so it does not clash with other groups' services and volumes. Only
+# `g2-edge` is published (127.0.0.1:${G2_EDGE_PORT:-8000}): it is the one base URL for Group 4's Gateway
+# (G2_URL=http://g2-edge:8000 inside the same compose project).
+#
+# The defaults assume Group 4's local platform runs in the same project (its `gateway` and `broker`
+# services). Override any of them with the variable named next to it. The `mocks` profile adds our fakes
+# of Groups 1, 3 and 5 for whoever does not run those yet (blocker B6, docs/integration/blockers.md).
+#
+# Images come from GHCR (`G2_TAG`, default `main`); `docker compose up --build` builds them from source.
+# This file is not our dev setup: that is the root docker-compose.yml.
+
+x-g2-event-env: &g2-event-env
+  NODE_ENV: ${G2_NODE_ENV:-production}
+  LOG_LEVEL: ${G2_LOG_LEVEL:-info}
+  PORT: 3002
+  INTERNAL_PORT: 3003
+  DATABASE_URL: postgresql://postgres:postgres@g2-event-db:5432/event
+  # Group 4's broker, as our user. AWS: amqps://g2-events:<secret>@<address>:5671 (blocker B10).
+  BROKER_URL: ${G2_BROKER_URL:-amqp://g2-events:local-g2-events-password@broker:5672}
+  # Group 4's tokens: `iss` is the Gateway's public address; keys fetched inside the network.
+  JWT_ISSUER: ${G2_JWT_ISSUER:-http://localhost:8080}
+  JWT_JWKS_URL: ${G2_JWT_JWKS_URL:-http://gateway:8080/.well-known/jwks.json}
+  PROMOTER_SERVICE_URL: http://g2-promoter-api:3001
+  # Other groups' APIs. Default: our mocks (profile `mocks`). Blocker B6.
+  PLACES_API_URL: ${G2_PLACES_API_URL:-http://g2-mocks:4000/places}
+  TICKETS_API_URL: ${G2_TICKETS_API_URL:-http://g2-mocks:4000/tickets}
+  REVIEWS_API_URL: ${G2_REVIEWS_API_URL:-http://g2-mocks:4000/reviews}
+
+x-g2-event-image: &g2-event-image
+  image: ghcr.io/feup-devops-26-27/group-2/event-service:${G2_TAG:-main}
+  build:
+    context: ..
+    dockerfile: services/event-service/Dockerfile
+    target: runtime
+
+services:
+  g2-edge:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./edge/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      EVENT_UPSTREAM: http://g2-event-api:3002
+      PROMOTER_UPSTREAM: http://g2-promoter-api:3001
+    ports:
+      - '127.0.0.1:${G2_EDGE_PORT:-8000}:8000'
+    depends_on:
+      g2-event-api:
+        condition: service_started
+      g2-promoter-api:
+        condition: service_started
+    healthcheck:
+      test: ['CMD-SHELL', 'nginx -t || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  g2-event-api:
+    <<: *g2-event-image
+    command: ['node', 'dist/main/api.js']
+    environment:
+      <<: *g2-event-env
+    depends_on:
+      g2-event-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3002/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Outbox relay, "Event Ends" job and the BookingCancelled consumer. Exactly one replica.
+  # Same image as g2-event-api (which builds it), another entrypoint.
+  g2-event-worker:
+    image: ghcr.io/feup-devops-26-27/group-2/event-service:${G2_TAG:-main}
+    command: ['node', 'dist/main/worker.js']
+    environment:
+      <<: *g2-event-env
+    depends_on:
+      g2-event-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3002/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  g2-event-migrate:
+    image: ghcr.io/feup-devops-26-27/group-2/event-service-migrate:${G2_TAG:-main}
+    build:
+      context: ..
+      dockerfile: services/event-service/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@g2-event-db:5432/event
+    depends_on:
+      g2-event-db:
+        condition: service_healthy
+
+  g2-event-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: event
+    volumes:
+      - g2-event-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d event']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  g2-promoter-api:
+    image: ghcr.io/feup-devops-26-27/group-2/promoter-service:${G2_TAG:-main}
+    build:
+      context: ..
+      dockerfile: services/promoter-service/Dockerfile
+    environment:
+      # production also avoids blocker B4 (pino-pretty is not in the image).
+      NODE_ENV: ${G2_NODE_ENV:-production}
+      LOG_LEVEL: ${G2_LOG_LEVEL:-info}
+      PORT: 3001
+      DATABASE_URL: postgresql://postgres:postgres@g2-promoter-db:5432/promoter
+      JWT_ISSUER: ${G2_JWT_ISSUER:-http://localhost:8080}
+      # Used once the promoter service passes jwksUrl (blocker B3).
+      JWT_JWKS_URL: ${G2_JWT_JWKS_URL:-http://gateway:8080/.well-known/jwks.json}
+    # Blocker B5: add a g2-promoter-migrate service (and depends_on it) when the promoter service has migrations.
+    depends_on:
+      g2-promoter-db:
+        condition: service_healthy
+
+  g2-promoter-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: promoter
+    volumes:
+      - g2-promoter-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d promoter']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Fakes of Groups 1, 3 and 5 (Reviews, Tickets, Places). Publishes BookingCancelled as Group 5's user.
+  g2-mocks:
+    profiles: [mocks]
+    image: ghcr.io/feup-devops-26-27/group-2/mocks:${G2_TAG:-main}
+    build:
+      context: ..
+      dockerfile: mocks/Dockerfile
+    environment:
+      MOCK_BROKER_URL: ${G2_MOCK_BROKER_URL:-amqp://g5-places:local-g5-places-password@broker:5672}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:4000/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  g2-event-db-data:
+  g2-promoter-db-data:

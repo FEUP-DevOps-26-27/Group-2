@@ -29,6 +29,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run openapi:check
+      - run: npx @redocly/cli lint openapi/*.yaml
       - run: npm run test:coverage
       - name: Upload coverage
         if: always()
@@ -104,3 +105,50 @@ jobs:
           push: false
           cache-from: type=gha,scope=${{ matrix.service.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
+
+  # On main only: publish the images other groups pull (deploy/compose.g2.yaml), tagged `main` and
+  # `sha-<short>`. Packages from this private repo start private; making them public is blocker B8.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [quality, docker-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - { name: event-service, file: services/event-service/Dockerfile, target: runtime }
+          - {
+              name: event-service-migrate,
+              file: services/event-service/Dockerfile,
+              target: migrate,
+            }
+          - { name: promoter-service, file: services/promoter-service/Dockerfile, target: '' }
+          - { name: mocks, file: mocks/Dockerfile, target: '' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/feup-devops-26-27/group-2/${{ matrix.image.name }}
+          tags: |
+            type=raw,value=main
+            type=sha,prefix=sha-
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.image.file }}
+          target: ${{ matrix.image.target }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=publish-${{ matrix.image.name }}
+          cache-to: type=gha,mode=max,scope=publish-${{ matrix.image.name }}

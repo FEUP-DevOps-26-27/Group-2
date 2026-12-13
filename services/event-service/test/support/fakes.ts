@@ -8,6 +8,8 @@ import type {
   Page,
   PageResult,
   PlacesClient,
+  PromoterClient,
+  TicketsClient,
   TransactionContext,
   UnitOfWork,
   VenueOffer,
@@ -78,8 +80,13 @@ export class InMemoryEvents implements EventRepository {
     this.rows.set(event.eventId, { ...event.toSnapshot(), version: event.version + 1 });
     return Promise.resolve();
   }
-  add(): Promise<void> {
-    throw new Error('not used');
+  delete(event: Event): Promise<void> {
+    this.rows.delete(event.eventId);
+    return Promise.resolve();
+  }
+  add(event: Event): Promise<void> {
+    this.rows.set(event.eventId, event.toSnapshot());
+    return Promise.resolve();
   }
   search(): never {
     throw new Error('not used');
@@ -106,8 +113,16 @@ export class InMemoryEvents implements EventRepository {
   findEndedPublished(): never {
     throw new Error('not used');
   }
-  hasCompletedEventAt(): never {
-    throw new Error('not used');
+  hasCompletedEventAt(promoterId: string, placeId: string): Promise<boolean> {
+    return Promise.resolve(
+      [...this.rows.values()].some(
+        (r) => r.promoterId === promoterId && r.placeId === placeId && r.status === 'COMPLETED',
+      ),
+    );
+  }
+
+  has(eventId: string): boolean {
+    return this.rows.has(eventId);
   }
 
   get(eventId: string): Event {
@@ -126,6 +141,38 @@ export class InMemoryEvents implements EventRepository {
       processedMessages: { markProcessed: () => Promise.resolve(true) },
     };
     return { run: (work) => work(tx) };
+  }
+}
+
+/** In-memory Promoter service: the known promoters, an optional failure, every call recorded. */
+export class FakePromoters implements PromoterClient {
+  readonly promoters = new Set<string>();
+  readonly calls: string[] = [];
+  failure: Error | null = null;
+
+  constructor(...promoterIds: string[]) {
+    for (const id of promoterIds) this.promoters.add(id);
+  }
+
+  isPromoter(userId: string): Promise<boolean> {
+    this.calls.push(userId);
+    return this.failure
+      ? Promise.reject(this.failure)
+      : Promise.resolve(this.promoters.has(userId));
+  }
+}
+
+/** In-memory Tickets (Group 3): tickets taken per event (0 by default), an optional failure. */
+export class FakeTickets implements TicketsClient {
+  readonly taken = new Map<string, number>();
+  readonly calls: string[] = [];
+  failure: Error | null = null;
+
+  ticketsTaken(eventId: string): Promise<number> {
+    this.calls.push(eventId);
+    return this.failure
+      ? Promise.reject(this.failure)
+      : Promise.resolve(this.taken.get(eventId) ?? 0);
   }
 }
 

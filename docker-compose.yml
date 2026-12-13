@@ -16,10 +16,13 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: 3001
+      INTERNAL_PORT: 3004
+      JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
+      JWT_JWKS_URL: ${JWT_JWKS_URL:-}
       DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
     depends_on:
-      promoter-db:
-        condition: service_healthy
+      promoter-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
@@ -31,6 +34,18 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Applies the Prisma migrations, then exits. promoter-api starts only after it succeeds.
+  promoter-migrate:
+    build:
+      context: .
+      dockerfile: services/promoter-service/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
+    depends_on:
+      promoter-db:
+        condition: service_healthy
 
   promoter-db:
     image: postgres:17-alpine
@@ -67,7 +82,8 @@ services:
       DATABASE_URL: ${EVENT_DATABASE_URL:-postgresql://postgres:postgres@event-db:5432/event}
       # Issuer of the user tokens; locally the tokens come from the mocks (POST /users/token).
       JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
-      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      JWT_JWKS_URL: ${JWT_JWKS_URL:-}
+      BROKER_URL: ${BROKER_URL:-amqp://g2-events:local-g2-events-password@broker:5672}
       PROMOTER_SERVICE_URL: ${PROMOTER_SERVICE_URL:-http://promoter-api:3001}
       PLACES_API_URL: ${PLACES_API_URL:-http://mocks:4000/places}
       TICKETS_API_URL: ${TICKETS_API_URL:-http://mocks:4000/tickets}
@@ -113,6 +129,28 @@ services:
       timeout: 5s
       retries: 5
 
+  # One base URL for Group 4's Gateway (G2_URL): /events, /me -> event-api, /promoters -> promoter-api.
+  # Health and metrics are not proxied. Config: deploy/edge/default.conf.template.
+  edge:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./deploy/edge/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      EVENT_UPSTREAM: http://event-api:3002
+      PROMOTER_UPSTREAM: http://promoter-api:3001
+    ports:
+      - '${EDGE_PORT:-8000}:8000'
+    depends_on:
+      event-api:
+        condition: service_started
+      promoter-api:
+        condition: service_started
+    healthcheck:
+      test: ['CMD-SHELL', 'nginx -t || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   # Applies the Prisma migrations, then exits. event-api starts only after it succeeds.
   event-migrate:
     build:
@@ -145,7 +183,8 @@ services:
       context: .
       dockerfile: mocks/Dockerfile
     environment:
-      BROKER_URL: ${BROKER_URL:-amqp://guest:guest@broker:5672}
+      # The mocks play Group 5 here, with its own broker user.
+      MOCK_BROKER_URL: ${MOCK_BROKER_URL:-amqp://g5-places:local-g5-places-password@broker:5672}
       # `iss` of the tokens it issues; must equal the event service's JWT_ISSUER.
       MOCK_JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
     depends_on:
@@ -166,8 +205,12 @@ services:
       retries: 5
 
   # Local stand-in for Group 4's shared broker (Amazon MQ for RabbitMQ 3.13, same major.minor).
+  # Copy of Group 4's broker: same users, permissions, exchanges; UI login dcn_admin / local-dev-password.
   broker:
     image: rabbitmq:3.13-management-alpine
+    volumes:
+      - ./deploy/rabbitmq/definitions.json:/etc/rabbitmq/dcn-definitions.json:ro
+      - ./deploy/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-dcn.conf:ro
     healthcheck:
       test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
       interval: 10s

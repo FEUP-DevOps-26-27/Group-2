@@ -2,6 +2,11 @@ global:
   scrape_interval: 5s
 
 scrape_configs:
+  - job_name: promoter-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['promoter-api:3001']
+
   - job_name: event-api
     metrics_path: /metrics
     static_configs:
