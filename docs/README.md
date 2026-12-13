@@ -7,5 +7,6 @@
 - [Integration blockers](integration/blockers.md): what our integration waits on, who unblocks it, where to apply the change.
 - [Cross-group compose proposal](integration/cross-group-compose.md): rules for combining every group's compose block.
 - [Group 4 handoff](integration/g4-handoff.md): base URL, endpoints, events and demo accounts for Group 4.
+- [Demo script](demo.md): the final demo step by step, in the rubric's order, with `scripts/demo.sh`.
 - [Architecture decision records](adr/README.md): decisions worth recording, with alternatives and consequences.
 - The course spec (`G2_d1.pdf`) can be added to this folder.
