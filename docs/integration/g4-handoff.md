@@ -48,7 +48,7 @@ Planned routes are added to it as they land (B11).
 
 Routes for other services only, not for the frontend and not through the Gateway:
 - `GET /promoters/{promoterId}/tax-id` (Group 3);
-- `GET /events/review-eligibility` (Group 1).
+- `GET /events/review-eligibility` (Group 1): **available**.
 
 ## 3. Events we publish
 
