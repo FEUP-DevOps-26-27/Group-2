@@ -25,7 +25,7 @@ x-g2-event-env: &g2-event-env
   # Group 4's tokens: `iss` is the Gateway's public address; keys fetched inside the network.
   JWT_ISSUER: ${G2_JWT_ISSUER:-http://localhost:8080}
   JWT_JWKS_URL: ${G2_JWT_JWKS_URL:-http://gateway:8080/.well-known/jwks.json}
-  PROMOTER_SERVICE_URL: http://g2-promoter-api:3001
+  PROMOTER_SERVICE_URL: http://g2-promoter-api:3004
   # Other groups' APIs. Default: our mocks (profile `mocks`). Blocker B6.
   PLACES_API_URL: ${G2_PLACES_API_URL:-http://g2-mocks:4000/places}
   TICKETS_API_URL: ${G2_TICKETS_API_URL:-http://g2-mocks:4000/tickets}

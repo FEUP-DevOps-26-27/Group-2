@@ -9,14 +9,13 @@ function setup() {
 }
 
 describe('HttpPromoterClient', () => {
-  it('200 -> true, sending X-User-Id', async () => {
+  it('200 -> true, without forwarding the user (the transport adds X-Service-Name)', async () => {
     const { transport, client } = setup();
     transport.respond({ status: 200, body: { anything: 1 } });
     expect(await client.isPromoter('u/1')).toBe(true);
     expect(transport.requests[0]).toEqual({
       method: 'GET',
       path: '/promoters/u%2F1',
-      headers: { 'X-User-Id': 'u/1' },
     });
   });
 
