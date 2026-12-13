@@ -4,6 +4,7 @@ import type { CreateEvent } from '../../../application/commands/create-event.js'
 import type { CancelEvent } from '../../../application/commands/cancel-event.js';
 import type { DeleteEvent } from '../../../application/commands/delete-event.js';
 import type { PublishEvent } from '../../../application/commands/publish-event.js';
+import type { PostponeEvent } from '../../../application/commands/postpone-event.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
 import { CancellationReason } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
@@ -196,6 +197,41 @@ export const publishEventRoute = defineRoute({
   },
 });
 
+export const postponeEventRoute = defineRoute({
+  operationId: 'postponeEvent',
+  method: 'post',
+  path: '/events/:eventId/postpone',
+  summary: 'Postpone a PUBLISHED event',
+  description:
+    'Gives a PUBLISHED event new dates; it stays PUBLISHED. If the booked days (Europe/Lisbon) change, the same venue is rebooked with Places (Group 5) for the new days and the event keeps the new booking; if only the time changes, Places is not called. EventPostponed is written to the outbox in the same transaction. Owner only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: {
+    params: eventParams,
+    body: z.object({
+      newStartDateTime: z.iso.datetime({ offset: true }).describe('Must be before newEndDateTime.'),
+      newEndDateTime: z.iso.datetime({ offset: true }).describe('Must be in the future.'),
+    }),
+  },
+  responses: {
+    204: { description: 'The event has the new dates (and the new booking, after a Rebooking).' },
+    400: problemResponse(
+      'Invalid event id or body: newStartDateTime not before newEndDateTime, or newEndDateTime not in the future.',
+    ),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse(
+      'The event is not PUBLISHED, Places refuses the Rebooking (for example the days are taken), or the event was changed concurrently.',
+    ),
+    422: problemResponse('Places refuses the Rebooking as invalid.'),
+    503: problemResponse('Places is unavailable.'),
+  },
+});
+
 export const eventsRouteDefinitions = [
   createEventRoute,
   requestPlacesRoute,
@@ -203,6 +239,7 @@ export const eventsRouteDefinitions = [
   cancelEventRoute,
   deleteEventRoute,
   publishEventRoute,
+  postponeEventRoute,
 ];
 
 export interface EventsUseCases {
@@ -212,6 +249,7 @@ export interface EventsUseCases {
   cancelEvent: CancelEvent;
   deleteEvent: DeleteEvent;
   publishEvent: PublishEvent;
+  postponeEvent: PostponeEvent;
 }
 
 /** Binds the event routes to their use cases (called by the composition root). */
@@ -247,6 +285,16 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
     bind(publishEventRoute, async ({ params }, res) => {
       const { userId } = identity(res);
       await useCases.publishEvent.execute(params.eventId, userId!);
+      res.status(204).end();
+    }),
+    bind(postponeEventRoute, async ({ params, body }, res) => {
+      const { userId } = identity(res);
+      await useCases.postponeEvent.execute(
+        params.eventId,
+        userId!,
+        new Date(body.newStartDateTime),
+        new Date(body.newEndDateTime),
+      );
       res.status(204).end();
     }),
   ];
