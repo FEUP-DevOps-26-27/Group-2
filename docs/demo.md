@@ -45,8 +45,33 @@ The scenario across groups, through Group 4's Gateway and with the other groups'
 
 ## 2. Three operations and the OpenAPI endpoints
 
-The operations are the ones of step 1: `registerPromoter` (promoter service), `createEvent`, `requestPlaces`,
-`bookPlace`, `publishEvent` and `postponeEvent` (event service).
+The graders pick the operations and the endpoints, so put a token and two events in the shell first:
+
+```bash
+eval "$(scripts/demo.sh token)"   # EDGE, TOKEN (client,promoter), CLIENT_TOKEN, PROMOTER_ID, DRAFT_ID, EVENT_ID (PUBLISHED, with a place)
+```
+
+Then any operation is one `curl` (`H="Authorization: Bearer $TOKEN"`, `J='content-type: application/json'`):
+
+| Operation               | Call                                                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `findEvents`            | `curl -s "$EDGE/events?category=MUSIC&city=Porto&limit=5"`                                                |
+| `getEventDetails`       | `curl -s "$EDGE/events/$EVENT_ID"`                                                                        |
+| `listMyEvents`          | `curl -s -H "$H" "$EDGE/me/events?status=PUBLISHED"`                                                      |
+| `getEventRating`        | `curl -s -H "$H" "$EDGE/events/$EVENT_ID/rating"` (`{}` until the event is COMPLETED)                     |
+| `requestPlaces`         | `curl -s -H "$H" "$EDGE/events/$DRAFT_ID/places?city=Porto"`                                              |
+| `bookPlace`             | `curl -s -X PUT -H "$H" -H "$J" -d '{"placeId":"11111111-1111-4111-8111-111111111111"}' "$EDGE/events/$DRAFT_ID/place"` |
+| `updateEvent`           | `curl -s -X PUT -H "$H" -H "$J" -d '{"title":"Renamed","description":"d","category":"MUSIC","maxTickets":80}' "$EDGE/events/$DRAFT_ID"` |
+| `publishEvent`          | `curl -s -X POST -H "$H" "$EDGE/events/$DRAFT_ID/publish"` (after `bookPlace`)                            |
+| `postponeEvent`         | `curl -s -X POST -H "$H" -H "$J" -d '{"newStartDateTime":"…","newEndDateTime":"…"}' "$EDGE/events/$EVENT_ID/postpone"` |
+| `cancelEvent`           | `curl -s -X POST -H "$H" -H "$J" -d '{"reason":"Demo"}' "$EDGE/events/$EVENT_ID/cancel"`                  |
+| `deleteEvent`           | `curl -s -X DELETE -H "$H" "$EDGE/events/$DRAFT_ID"` (DRAFT only)                                         |
+| `getPromoterProfile`    | `curl -s -H "$H" "$EDGE/promoters/$PROMOTER_ID"`                                                          |
+| `getTaxId`              | `curl -s -H "$H" "$EDGE/promoters/$PROMOTER_ID/tax-id"`                                                   |
+| `updatePromoterProfile` | `curl -s -X PUT -H "$H" -H "$J" -d '{"taxId":"245000003","contactEmail":"new@demo.example"}' "$EDGE/promoters/me"` |
+
+`registerPromoter` is step 1. `getReviewEligibility` is only on the internal listener (for Reviews, Group 1),
+so it is not reachable through the edge. Run `token` again for fresh events after a destructive call.
 
 Each service serves its OpenAPI document; the same files are committed in `openapi/`:
 
@@ -101,9 +126,12 @@ about 3 s instead of hanging.
 The Places mock can also be set by hand: `scripts/demo.sh fault fail`, `scripts/demo.sh fault slow 6000`,
 `scripts/demo.sh fault ok`. Stopping the mocks container (`docker compose stop mocks`) gives the same 503.
 
-**Fallback to the stored place copy:** depends on `getEventDetails` (#14, #20). With Places failing, the owner
-reads `GET /events/{id}`: **200** with the stored place, a warning in the logs, and _Fallbacks (last 5 min)_
-goes up.
+**Fallback to the stored place copy:** `scripts/demo.sh fallback`
+
+1. Places healthy: the owner reads `GET /events/{id}` and the place name and city are refreshed from Places.
+2. Places fails: the same read still answers **200**, with the place copy stored in our database.
+3. `event-api` logs the warning `Places unavailable; returning the stored place copy`, and in Grafana, row
+   Resilience, _Fallbacks (last 5 min)_ goes up.
 
 ## 6. Dashboard traffic and the trace
 
@@ -132,6 +160,21 @@ third of the run, 503):
   `main` through a pull request:
   [issues](https://github.com/FEUP-DevOps-26-27/Group-2/issues?q=is%3Aissue),
   [pull requests](https://github.com/FEUP-DevOps-26-27/Group-2/pulls?q=is%3Apr).
+
+## 8. Architecture walkthrough
+
+`scripts/demo.sh architecture`, with the diagram open (`report/diagrams/png/architecture.png`):
+
+1. **Diagram:** `docker compose ps` lists every service of the diagram, running.
+2. **A command and a query:** `createEvent` is handled by `event-api`, `getPromoterProfile` by `promoter-api`.
+3. **Communication, synchronous:** the `createEvent` request carries an `X-Request-Id`; the script prints the
+   log lines with that id: `promoter-api` answered `GET /promoters/{id}` (the promoter check, on its internal
+   listener) before `event-api` answered `POST /events` with 201. The asynchronous side is step 4: the
+   worker log `BookingCancelled handled` and the `EventCancelled` row published on `events`.
+4. **Data from another service:** the booking returns the `reservationId`, `placeName` and `city` from Places
+   (Group 5); our event keeps a copy of the place name and city, and owner reads refresh it (step 5 shows the
+   copy serving reads while Places is down).
+5. **Tokens:** step 3 decodes the roles of two tokens (`client`, and `client,promoter`).
 
 ## Between rehearsals
 
