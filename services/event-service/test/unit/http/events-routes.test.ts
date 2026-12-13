@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { eventsRoutes } from '../../../src/adapters/http/routes/events.routes.js';
 import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
+import { CreateEvent } from '../../../src/application/commands/create-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { Venue } from '../../../src/domain/place.js';
 import { aDraft, anEvent } from '../../support/events.js';
-import { FakePlaces, InMemoryEvents, SilentLogger } from '../../support/fakes.js';
+import { FakePlaces, FakePromoters, InMemoryEvents, SilentLogger } from '../../support/fakes.js';
 import { asUser, testVerifier } from '../../support/auth.js';
 import { createApp } from '../../../src/adapters/http/app.js';
 import { eventsRouteDefinitions } from '../../../src/adapters/http/routes/events.routes.js';
@@ -19,10 +20,11 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (requestPlaces, bookPlace)', () => {
+describe('events routes (createEvent, requestPlaces, bookPlace)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   let places: FakePlaces;
+  let promoters: FakePromoters;
   let store: InMemoryEvents;
   let app: ReturnType<typeof createApp>;
 
@@ -32,8 +34,10 @@ describe('events routes (requestPlaces, bookPlace)', () => {
       VENUE_ID,
       Venue.of({ placeId: VENUE_ID, name: 'Coliseu', city: 'Porto', capacity: 500 }),
     );
+    promoters = new FakePromoters('promoter-1');
     store = new InMemoryEvents(draft, published);
     const routes = eventsRoutes({
+      createEvent: new CreateEvent(promoters, store.unitOfWork()),
       requestPlaces: new RequestPlaces(store, places),
       bookPlace: new BookPlace(
         store,
@@ -48,6 +52,78 @@ describe('events routes (requestPlaces, bookPlace)', () => {
       routes,
       documentedRoutes: eventsRouteDefinitions,
       verifier: testVerifier,
+    });
+  });
+
+  describe('POST /events', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const inDays = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+    const validBody = () => ({
+      title: 'Concert',
+      description: 'A concert',
+      category: 'MUSIC',
+      maxTickets: 100,
+      startDateTime: inDays(10),
+      endDateTime: inDays(11),
+    });
+    const post = (body: unknown, headers: Record<string, string> = OWNER) =>
+      request(app)
+        .post('/events')
+        .set(headers)
+        .send(body as object);
+
+    it('201 with the id of a new DRAFT owned by the caller', async () => {
+      const res = await post({ ...validBody(), minAge: 16 });
+      expect(res.status).toBe(201);
+      const saved = store.get(res.body.eventId as string).toSnapshot();
+      expect(saved).toMatchObject({
+        promoterId: 'promoter-1',
+        status: 'DRAFT',
+        placeId: null,
+        minAge: 16,
+        maxTickets: 100,
+      });
+      expect(promoters.calls).toEqual(['promoter-1']);
+    });
+
+    it('401 without a token, 403 for a client, without calling the Promoter service', async () => {
+      expect((await post(validBody(), {})).status).toBe(401);
+      const client = await post(validBody(), CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect(promoters.calls).toEqual([]);
+    });
+
+    it('403 when the Promoter service does not know the caller', async () => {
+      const res = await post(validBody(), await asUser('not-registered'));
+      expect(res.status).toBe(403);
+      expect(res.body.type).toBe('urn:group2:problem:not-a-promoter');
+    });
+
+    it('503 when the Promoter service is unavailable', async () => {
+      promoters.failure = new DependencyUnavailableError('promoter-service');
+      expect((await post(validBody())).status).toBe(503);
+    });
+
+    it.each([
+      ['an unknown category', { category: 'CINEMA' }],
+      ['maxTickets = 0', { maxTickets: 0 }],
+      ['a non-integer maxTickets', { maxTickets: 1.5 }],
+      ['a negative minAge', { minAge: -1 }],
+      ['an empty title', { title: '  ' }],
+      ['a date that is not ISO 8601', { startDateTime: 'tomorrow' }],
+      ['startDateTime == endDateTime', { startDateTime: inDays(10), endDateTime: inDays(10) }],
+      ['startDateTime after endDateTime', { startDateTime: inDays(11), endDateTime: inDays(10) }],
+      ['startDateTime in the past', { startDateTime: inDays(-1), endDateTime: inDays(1) }],
+    ])('400 for %s, without calling the Promoter service', async (_case, overrides) => {
+      const res = await post({ ...validBody(), ...overrides });
+      expect(res.status).toBe(400);
+      expect(promoters.calls).toEqual([]);
+    });
+
+    it('400 when a required field is missing', async () => {
+      const { title: _title, ...body } = validBody();
+      expect((await post(body)).status).toBe(400);
     });
   });
 

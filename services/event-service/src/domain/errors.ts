@@ -37,6 +37,13 @@ export class NotEventOwnerError extends DomainError {
   }
 }
 
+/** createEvent: the Promoter service does not know the caller as a promoter (spec §2.3). */
+export class NotAPromoterError extends DomainError {
+  constructor() {
+    super('forbidden', 'not-a-promoter', 'Only a registered promoter can create events');
+  }
+}
+
 /** The operation is not allowed in the event's current state (spec §1.2, Figure 1). */
 export class InvalidEventStateError extends DomainError {
   readonly operation: string;

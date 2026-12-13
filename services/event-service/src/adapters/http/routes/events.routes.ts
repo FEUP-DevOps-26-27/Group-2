@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BookPlace } from '../../../application/commands/book-place.js';
+import type { CreateEvent } from '../../../application/commands/create-event.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
 import { identity } from '../auth.js';
 import { bind, defineRoute, jsonResponse, problemResponse, type BoundRoute } from '../route.js';
@@ -20,6 +21,40 @@ const bookedPlaceSchema = z.object({
   reservationId: z.string(),
   placeName: z.string(),
   city: z.string(),
+});
+
+const createEventBody = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(5000),
+  category: z.enum(['MUSIC', 'THEATER', 'SPORTS', 'CONFERENCE', 'OTHER']),
+  maxTickets: z.int().positive(),
+  startDateTime: z.iso.datetime({ offset: true }).describe('Must be in the future.'),
+  endDateTime: z.iso.datetime({ offset: true }).describe('Must be after startDateTime.'),
+  minAge: z.int().nonnegative().optional(),
+});
+
+export const createEventRoute = defineRoute({
+  operationId: 'createEvent',
+  method: 'post',
+  path: '/events',
+  summary: 'Create a DRAFT event',
+  description:
+    'Creates an event in the DRAFT state, owned by the caller and without a place. The Promoter service confirms synchronously that the caller is a promoter.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: { body: createEventBody },
+  responses: {
+    201: jsonResponse(z.object({ eventId: z.uuid() }), 'The event was created as a DRAFT.'),
+    400: problemResponse(
+      'Invalid body: unknown category, maxTickets <= 0, minAge < 0, startDateTime not before endDateTime or not in the future.',
+    ),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the Promoter service does not know the caller.',
+    ),
+    503: problemResponse('The Promoter service is unavailable.'),
+  },
 });
 
 export const requestPlacesRoute = defineRoute({
@@ -79,9 +114,10 @@ export const bookPlaceRoute = defineRoute({
   },
 });
 
-export const eventsRouteDefinitions = [requestPlacesRoute, bookPlaceRoute];
+export const eventsRouteDefinitions = [createEventRoute, requestPlacesRoute, bookPlaceRoute];
 
 export interface EventsUseCases {
+  createEvent: CreateEvent;
   requestPlaces: RequestPlaces;
   bookPlace: BookPlace;
 }
@@ -89,6 +125,15 @@ export interface EventsUseCases {
 /** Binds the event routes to their use cases (called by the composition root). */
 export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
   return [
+    bind(createEventRoute, async ({ body }, res) => {
+      const { userId } = identity(res);
+      const created = await useCases.createEvent.execute(userId!, {
+        ...body,
+        startDateTime: new Date(body.startDateTime),
+        endDateTime: new Date(body.endDateTime),
+      });
+      res.status(201).json(created);
+    }),
     bind(requestPlacesRoute, async ({ params, query }, res) => {
       const { userId } = identity(res);
       res.json(await useCases.requestPlaces.execute(params.eventId, userId!, query.city));
