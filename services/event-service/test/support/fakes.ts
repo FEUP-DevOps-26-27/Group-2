@@ -76,6 +76,10 @@ export class InMemoryEvents implements EventRepository {
     this.rows.set(event.eventId, { ...event.toSnapshot(), version: event.version + 1 });
     return Promise.resolve();
   }
+  delete(event: Event): Promise<void> {
+    this.rows.delete(event.eventId);
+    return Promise.resolve();
+  }
   add(event: Event): Promise<void> {
     this.rows.set(event.eventId, event.toSnapshot());
     return Promise.resolve();
@@ -94,6 +98,10 @@ export class InMemoryEvents implements EventRepository {
   }
   hasCompletedEventAt(): never {
     throw new Error('not used');
+  }
+
+  has(eventId: string): boolean {
+    return this.rows.has(eventId);
   }
 
   get(eventId: string): Event {
