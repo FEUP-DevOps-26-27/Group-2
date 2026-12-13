@@ -96,7 +96,7 @@ GitHub Actions, see `.github/workflows/`.
 
 Secret scan, same as CI, over the whole history: `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v` (on Git Bash for Windows, prefix `MSYS_NO_PATHCONV=1` and use `$(pwd -W)`).
 
-CD (publishing images, deploying) is not set up yet; it is tracked in #37.
+CD: every push to `main` publishes the images to GHCR (`ci.yml`, job `publish`), and every green CI run on `main` is deployed to production (`deploy.yml`, see [Production](#production)).
 
 ## Issues
 

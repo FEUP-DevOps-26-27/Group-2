@@ -661,7 +661,7 @@
       "description": "Requests that ended in 4xx or 5xx and warn/error lines. Expand a line: the TraceID field opens its trace in Tempo."
     },
     {
-      "id": 22,
+      "id": 26,
       "type": "row",
       "title": "Per-service",
       "collapsed": false,
