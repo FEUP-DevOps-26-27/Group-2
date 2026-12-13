@@ -9,8 +9,12 @@ describe('ServiceMetrics', () => {
 
     const { contentType, body } = await metrics.render();
     expect(contentType).toContain('text/plain');
-    expect(body).toContain('http_requests_total{method="GET",route="/promoters/:id",status_code="200"} 1');
-    expect(body).toContain('http_request_duration_seconds_count{method="GET",route="/promoters/:id",status_code="200"} 1');
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="/promoters/:id",status_code="200"} 1',
+    );
+    expect(body).toContain(
+      'http_request_duration_seconds_count{method="GET",route="/promoters/:id",status_code="200"} 1',
+    );
     expect(body).not.toContain('http_errors_total{');
   });
 
@@ -21,8 +25,12 @@ describe('ServiceMetrics', () => {
     metrics.observeHttpRequest('GET', '/promoters/:id', 503, 0.25);
 
     const { body } = await metrics.render();
-    expect(body).toContain('http_errors_total{method="POST",route="/promoters",status_code="400"} 1');
-    expect(body).toContain('http_errors_total{method="GET",route="/promoters/:id",status_code="503"} 1');
+    expect(body).toContain(
+      'http_errors_total{method="POST",route="/promoters",status_code="400"} 1',
+    );
+    expect(body).toContain(
+      'http_errors_total{method="GET",route="/promoters/:id",status_code="503"} 1',
+    );
   });
 
   it('collects default process metrics when collectDefaults is true', async () => {
