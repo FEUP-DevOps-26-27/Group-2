@@ -7,6 +7,7 @@ import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
 import { CreateEvent } from '../../../src/application/commands/create-event.js';
 import { CancelEvent } from '../../../src/application/commands/cancel-event.js';
+import { DeleteEvent } from '../../../src/application/commands/delete-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
@@ -22,7 +23,7 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent)', () => {
+describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   let places: FakePlaces;
@@ -50,6 +51,7 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent)', (
         new BookingFlow(places, new SilentLogger()),
       ),
       cancelEvent: new CancelEvent(store.unitOfWork(), integrationEvents),
+      deleteEvent: new DeleteEvent(store, store.unitOfWork(), places),
     });
     app = createApp({
       logger: pino({ level: 'silent' }),
@@ -109,6 +111,8 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent)', (
       expect((await post(validBody())).status).toBe(503);
     });
 
+    // One instant for both fields: two inDays(10) calls can land on different milliseconds.
+    const sameInstant = inDays(10);
     it.each([
       ['an unknown category', { category: 'CINEMA' }],
       ['maxTickets = 0', { maxTickets: 0 }],
@@ -116,7 +120,7 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent)', (
       ['a negative minAge', { minAge: -1 }],
       ['an empty title', { title: '  ' }],
       ['a date that is not ISO 8601', { startDateTime: 'tomorrow' }],
-      ['startDateTime == endDateTime', { startDateTime: inDays(10), endDateTime: inDays(10) }],
+      ['startDateTime == endDateTime', { startDateTime: sameInstant, endDateTime: sameInstant }],
       ['startDateTime after endDateTime', { startDateTime: inDays(11), endDateTime: inDays(10) }],
       ['startDateTime in the past', { startDateTime: inDays(-1), endDateTime: inDays(1) }],
     ])('400 for %s, without calling the Promoter service', async (_case, overrides) => {
@@ -348,6 +352,67 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent)', (
         expect(res.body.type).toBe('urn:group2:problem:invalid-event-state');
       }
       expect(store.outbox).toHaveLength(0);
+    });
+  });
+  describe('DELETE /events/:eventId', () => {
+    const del = (eventId: string, headers: Record<string, string> = OWNER) =>
+      request(app).delete(`/events/${eventId}`).set(headers);
+
+    it('204 for a DRAFT without a booking; the event is gone', async () => {
+      const res = await del(draft.eventId);
+      expect(res.status).toBe(204);
+      expect(res.text).toBe('');
+      expect(store.has(draft.eventId)).toBe(false);
+      expect(places.cancelCalls).toEqual([]);
+    });
+
+    it('204 for a DRAFT with a booking: the booking is cancelled first', async () => {
+      const booked = aDraft({
+        placeId: VENUE_ID,
+        reservationId: 'booking-1',
+        placeName: 'Coliseu',
+        city: 'Porto',
+      });
+      await store.add(booked);
+      expect((await del(booked.eventId)).status).toBe(204);
+      expect(places.cancelCalls).toEqual(['booking-1']);
+      expect(store.has(booked.eventId)).toBe(false);
+    });
+
+    it('400 for an invalid event id', async () => {
+      expect((await del('nope')).status).toBe(400);
+    });
+
+    it('401 without a token, 403 for a client, 403 for another user', async () => {
+      expect((await del(draft.eventId, {})).status).toBe(401);
+      const client = await del(draft.eventId, CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect((await del(draft.eventId, await asUser('someone'))).status).toBe(403);
+      expect(store.has(draft.eventId)).toBe(true);
+    });
+
+    it('404 for an unknown event', async () => {
+      expect((await del(randomUUID())).status).toBe(404);
+    });
+
+    it('409 when the event is not a DRAFT', async () => {
+      expect((await del(published.eventId)).status).toBe(409);
+      expect(store.has(published.eventId)).toBe(true);
+      expect(places.cancelCalls).toEqual([]);
+    });
+
+    it('503 when Places is unavailable; the event is kept', async () => {
+      const booked = aDraft({
+        placeId: VENUE_ID,
+        reservationId: 'booking-2',
+        placeName: 'Coliseu',
+        city: 'Porto',
+      });
+      await store.add(booked);
+      places.cancelBooking = () => Promise.reject(new DependencyUnavailableError('places'));
+      expect((await del(booked.eventId)).status).toBe(503);
+      expect(store.has(booked.eventId)).toBe(true);
     });
   });
 });

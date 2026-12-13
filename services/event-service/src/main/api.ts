@@ -15,6 +15,7 @@ import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookPlace } from '../application/commands/book-place.js';
 import { CreateEvent } from '../application/commands/create-event.js';
 import { CancelEvent } from '../application/commands/cancel-event.js';
+import { DeleteEvent } from '../application/commands/delete-event.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
@@ -88,8 +89,9 @@ const createEvent = new CreateEvent(promoters, unitOfWork);
 const requestPlaces = new RequestPlaces(events, places);
 const bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow);
 const cancelEvent = new CancelEvent(unitOfWork, integrationEvents);
+const deleteEvent = new DeleteEvent(events, unitOfWork, places);
 const routes: BoundRoute[] = [
-  ...eventsRoutes({ createEvent, requestPlaces, bookPlace, cancelEvent }),
+  ...eventsRoutes({ createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent }),
 ];
 void tickets;
 void reviews;

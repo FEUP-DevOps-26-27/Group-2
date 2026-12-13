@@ -53,6 +53,23 @@ describeDb('PrismaEventRepository', () => {
     await expect(repo.update(second)).rejects.toBeInstanceOf(ConcurrencyConflictError);
   });
 
+  it('delete removes the event', async () => {
+    const draft = aDraft();
+    await repo.add(draft);
+    await repo.delete((await repo.findById(draft.eventId))!);
+    expect(await repo.findById(draft.eventId)).toBeNull();
+  });
+
+  it('delete with a stale version is rejected and keeps the event', async () => {
+    const draft = aDraft();
+    await repo.add(draft);
+    const stale = (await repo.findById(draft.eventId))!;
+    const fresh = (await repo.findById(draft.eventId))!;
+    await repo.update(fresh);
+    await expect(repo.delete(stale)).rejects.toBeInstanceOf(ConcurrencyConflictError);
+    expect(await repo.findById(draft.eventId)).not.toBeNull();
+  });
+
   it('search returns only PUBLISHED events, filtered and paginated', async () => {
     const jan = (d: number) => new Date(`2027-01-${String(d).padStart(2, '0')}T20:00:00Z`);
     const end = (d: number) => new Date(`2027-01-${String(d).padStart(2, '0')}T23:00:00Z`);

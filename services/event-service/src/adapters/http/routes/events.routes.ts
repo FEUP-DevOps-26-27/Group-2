@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { BookPlace } from '../../../application/commands/book-place.js';
 import type { CreateEvent } from '../../../application/commands/create-event.js';
 import type { CancelEvent } from '../../../application/commands/cancel-event.js';
+import type { DeleteEvent } from '../../../application/commands/delete-event.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
 import { CancellationReason } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
@@ -143,11 +144,36 @@ export const cancelEventRoute = defineRoute({
   },
 });
 
+export const deleteEventRoute = defineRoute({
+  operationId: 'deleteEvent',
+  method: 'delete',
+  path: '/events/:eventId',
+  summary: 'Delete a DRAFT event',
+  description:
+    'Cancels the booking with Places (Group 5) if the event has one, then removes the event. Owner only, DRAFT only. If Places is unavailable the event is kept (503).',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: { params: eventParams },
+  responses: {
+    204: { description: 'The event is deleted.' },
+    400: problemResponse('Invalid event id.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse('The event is not a DRAFT, or was changed concurrently.'),
+    503: problemResponse('Places is unavailable; the event was not deleted.'),
+  },
+});
+
 export const eventsRouteDefinitions = [
   createEventRoute,
   requestPlacesRoute,
   bookPlaceRoute,
   cancelEventRoute,
+  deleteEventRoute,
 ];
 
 export interface EventsUseCases {
@@ -155,6 +181,7 @@ export interface EventsUseCases {
   requestPlaces: RequestPlaces;
   bookPlace: BookPlace;
   cancelEvent: CancelEvent;
+  deleteEvent: DeleteEvent;
 }
 
 /** Binds the event routes to their use cases (called by the composition root). */
@@ -180,6 +207,11 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
     bind(cancelEventRoute, async ({ params, body }, res) => {
       const { userId } = identity(res);
       await useCases.cancelEvent.execute(params.eventId, userId!, body.reason);
+      res.status(204).end();
+    }),
+    bind(deleteEventRoute, async ({ params }, res) => {
+      const { userId } = identity(res);
+      await useCases.deleteEvent.execute(params.eventId, userId!);
       res.status(204).end();
     }),
   ];

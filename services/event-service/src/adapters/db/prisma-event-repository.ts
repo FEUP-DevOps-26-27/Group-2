@@ -34,6 +34,13 @@ export class PrismaEventRepository implements EventRepository {
     if (count === 0) throw new ConcurrencyConflictError('Event', eventId);
   }
 
+  async delete(event: Event): Promise<void> {
+    const { count } = await this.db.event.deleteMany({
+      where: { eventId: event.eventId, version: event.version },
+    });
+    if (count === 0) throw new ConcurrencyConflictError('Event', event.eventId);
+  }
+
   search(filters: EventSearchFilters, page: Page): Promise<PageResult<Event>> {
     const startDateTime: Prisma.DateTimeFilter = {};
     if (filters.from) startDateTime.gte = filters.from;
