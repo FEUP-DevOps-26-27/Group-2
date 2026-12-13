@@ -204,6 +204,19 @@ services:
       timeout: 5s
       retries: 5
 
+  # Demo traffic (scripts/demo.sh traffic): k6 runs load/traffic.js against the edge. Profile `load`, so a plain
+  # `docker compose up` never starts it; the demo runs it with `docker compose --profile load run --rm k6`.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    command: ['run', '/load/traffic.js']
+    volumes:
+      - ./load:/load:ro
+    environment:
+      EDGE: http://edge:8000
+      MOCKS: http://mocks:4000
+      DURATION: ${DURATION:-60}
+
   # Local stand-in for Group 4's shared broker (Amazon MQ for RabbitMQ 3.13, same major.minor).
   # Copy of Group 4's broker: same users, permissions, exchanges; UI login dcn_admin / local-dev-password.
   broker:
