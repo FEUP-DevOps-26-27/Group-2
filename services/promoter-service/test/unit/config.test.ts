@@ -3,7 +3,14 @@ import { loadConfig } from '../../src/config.js';
 
 describe('loadConfig', () => {
   it('applies defaults', () => {
-    expect(loadConfig({})).toEqual({ NODE_ENV: 'development', PORT: 3001, LOG_LEVEL: 'info' });
+    expect(loadConfig({ DATABASE_URL: 'postgres://x' })).toEqual({
+      NODE_ENV: 'development',
+      PORT: 3001,
+      INTERNAL_PORT: 3004,
+      LOG_LEVEL: 'info',
+      DATABASE_URL: 'postgres://x',
+      JWT_ISSUER: 'http://mocks:4000/users',
+    });
   });
 
   it('coerces PORT and reads overrides', () => {

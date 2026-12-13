@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import type { BookPlace } from '../../../application/commands/book-place.js';
 import type { CreateEvent } from '../../../application/commands/create-event.js';
+import type { CancelEvent } from '../../../application/commands/cancel-event.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
+import { CancellationReason } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
 import { bind, defineRoute, jsonResponse, problemResponse, type BoundRoute } from '../route.js';
 
@@ -114,12 +116,45 @@ export const bookPlaceRoute = defineRoute({
   },
 });
 
-export const eventsRouteDefinitions = [createEventRoute, requestPlacesRoute, bookPlaceRoute];
+export const cancelEventRoute = defineRoute({
+  operationId: 'cancelEvent',
+  method: 'post',
+  path: '/events/:eventId/cancel',
+  summary: 'Cancel a PUBLISHED event',
+  description:
+    'Transitions a PUBLISHED event to CANCELLED and writes EventCancelled to the outbox. Owner only, PUBLISHED only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  request: {
+    params: eventParams,
+    body: z.object({
+      reason: z.string().trim().min(1).max(CancellationReason.MAX_LENGTH),
+    }),
+  },
+  responses: {
+    204: { description: 'The event is cancelled.' },
+    400: problemResponse('Invalid event id or cancellation reason.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse('The event is not PUBLISHED, or was changed concurrently.'),
+  },
+});
+
+export const eventsRouteDefinitions = [
+  createEventRoute,
+  requestPlacesRoute,
+  bookPlaceRoute,
+  cancelEventRoute,
+];
 
 export interface EventsUseCases {
   createEvent: CreateEvent;
   requestPlaces: RequestPlaces;
   bookPlace: BookPlace;
+  cancelEvent: CancelEvent;
 }
 
 /** Binds the event routes to their use cases (called by the composition root). */
@@ -141,6 +176,11 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
     bind(bookPlaceRoute, async ({ params, body }, res) => {
       const { userId } = identity(res);
       res.json(await useCases.bookPlace.execute(params.eventId, userId!, body.placeId));
+    }),
+    bind(cancelEventRoute, async ({ params, body }, res) => {
+      const { userId } = identity(res);
+      await useCases.cancelEvent.execute(params.eventId, userId!, body.reason);
+      res.status(204).end();
     }),
   ];
 }

@@ -15,6 +15,7 @@ import {
 } from '../../../src/adapters/http/routes/events.routes.js';
 import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
+import { CancelEvent } from '../../../src/application/commands/cancel-event.js';
 import { ConcurrencyConflictError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import type { TransactionContext, UnitOfWork } from '../../../src/application/ports.js';
@@ -104,6 +105,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
           places,
           new BookingFlow(places, logger),
         ),
+        cancelEvent: new CancelEvent(unitOfWork, new IntegrationEventMapper()),
       }),
     });
   });
