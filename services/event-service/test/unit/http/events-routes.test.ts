@@ -111,6 +111,8 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       expect((await post(validBody())).status).toBe(503);
     });
 
+    // One instant for both fields: two inDays(10) calls can land on different milliseconds.
+    const sameInstant = inDays(10);
     it.each([
       ['an unknown category', { category: 'CINEMA' }],
       ['maxTickets = 0', { maxTickets: 0 }],
@@ -118,7 +120,7 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       ['a negative minAge', { minAge: -1 }],
       ['an empty title', { title: '  ' }],
       ['a date that is not ISO 8601', { startDateTime: 'tomorrow' }],
-      ['startDateTime == endDateTime', { startDateTime: inDays(10), endDateTime: inDays(10) }],
+      ['startDateTime == endDateTime', { startDateTime: sameInstant, endDateTime: sameInstant }],
       ['startDateTime after endDateTime', { startDateTime: inDays(11), endDateTime: inDays(10) }],
       ['startDateTime in the past', { startDateTime: inDays(-1), endDateTime: inDays(1) }],
     ])('400 for %s, without calling the Promoter service', async (_case, overrides) => {
