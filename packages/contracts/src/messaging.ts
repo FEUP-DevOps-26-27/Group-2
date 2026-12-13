@@ -9,6 +9,7 @@ export const MESSAGE_TYPES = {
   EventPublished: 'EventPublished',
   EventPostponed: 'EventPostponed',
   EventPlaceChanged: 'EventPlaceChanged',
+  EventUpdated: 'EventUpdated',
   EventCancelled: 'EventCancelled',
   EventCompleted: 'EventCompleted',
   BookingCancelled: 'BookingCancelled',

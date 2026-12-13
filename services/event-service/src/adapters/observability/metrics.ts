@@ -24,6 +24,7 @@ export class ServiceMetrics implements FallbackRecorder {
 
   readonly registry = new Registry();
   private readonly httpRequests: Counter<'method' | 'route' | 'status_code'>;
+  private readonly httpErrors: Counter<'method' | 'route' | 'status_code'>;
   private readonly httpDuration: Histogram<'method' | 'route' | 'status_code'>;
   private readonly breakerState: Gauge<'dependency'>;
   private readonly breakerOpened: Counter<'dependency'>;
@@ -38,6 +39,12 @@ export class ServiceMetrics implements FallbackRecorder {
     this.httpRequests = new Counter({
       name: 'http_requests_total',
       help: 'HTTP requests by method, route template and status code',
+      labelNames: ['method', 'route', 'status_code'],
+      registers: [this.registry],
+    });
+    this.httpErrors = new Counter({
+      name: 'http_errors_total',
+      help: 'HTTP error responses (4xx/5xx) by method, route template and status code',
       labelNames: ['method', 'route', 'status_code'],
       registers: [this.registry],
     });
@@ -90,6 +97,9 @@ export class ServiceMetrics implements FallbackRecorder {
   observeHttpRequest(method: string, route: string, status: number, seconds: number): void {
     const labels = { method, route, status_code: String(status) };
     this.httpRequests.inc(labels);
+    if (status >= 400) {
+      this.httpErrors.inc(labels);
+    }
     this.httpDuration.observe(labels, seconds);
   }
 

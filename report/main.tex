@@ -618,12 +618,15 @@ how slow are they?''
 
 \paragraph{Where.}
 \begin{itemize}
-  \item \repo{services/event-service/src/adapters/observability/metrics.ts}: the metrics of
-        Table~\ref{tab:metrics} (\code{prom-client}), served on \code{GET /metrics} by both \code{event-api}
-        and \code{event-worker};
-  \item \repo{observability/prometheus/prometheus.yml}: Prometheus scrapes both every 5\,s;
+  \item \repo{services/event-service/src/adapters/observability/metrics.ts} and
+        \repo{services/promoter-service/src/adapters/observability/metrics.ts}: the metrics of
+        Table~\ref{tab:metrics} (\code{prom-client}), served on \code{GET /metrics} by \code{event-api},
+        \code{event-worker} and \code{promoter-api};
+  \item \repo{observability/prometheus/prometheus.yml}: Prometheus scrapes all three every 5\,s;
   \item \repo{observability/grafana/dashboards/event-service.json}: the provisioned dashboard. It has rows for
-        HTTP (request rate and p95 latency by route, error rate as 4xx and 5xx), resilience (breaker state as
+        HTTP (request rate and p95 latency by route, error rate as 4xx and 5xx), Per-service (request rate,
+        error rate from \code{http_errors_total}, and p95 latency by \code{job} across \code{event-api},
+        \code{event-worker} and \code{promoter-api}), resilience (breaker state as
         the worst state of each interval, breaker openings, dependency calls, fallbacks), messaging (outbox, consumption), the process (event loop lag, memory),
         traces (requests that failed, requests slower than 1\,s; a click opens the trace) and logs (all, and
         only errors and warnings).
@@ -631,13 +634,13 @@ how slow are they?''
 
 \begin{table}[!htb]
 \centering\small
-\caption{Metrics exposed by the event service.}\label{tab:metrics}
+\caption{Metrics exposed by the services.}\label{tab:metrics}
 \begin{tabularx}{\textwidth}{@{}P{6.5cm} P{2.3cm} L@{}}
 \toprule
 Metric & Type & Meaning \\
 \midrule
-\code{http_requests_total{method, route, status_code}} & Counter & Requests; errors are the 4xx/5xx
-\code{status_code} values. \\
+\code{http_requests_total{method, route, status_code}} & Counter & Requests by method, route and status code. \\
+\code{http_errors_total{method, route, status_code}} & Counter & Error responses (4xx and 5xx), exposed by both services. \\
 \code{http_request_duration_seconds} & Histogram & Latency per route, used for p95. \\
 \code{dependency_calls_total{dependency, outcome}} & Counter & Outbound calls by result. \\
 \code{circuit_breaker_state{dependency}} & Gauge & 0 closed, 1 half-open, 2 open. \\
@@ -653,9 +656,6 @@ results. \\
 \paragraph{Why.} Prometheus and Grafana are the class defaults. We use \code{prom-client} rather than
 OpenTelemetry metrics because it gives the same result with fewer moving parts. Per-route labels use the route
 template (\code{/events/:eventId/place}), not the raw path, to keep cardinality bounded.
-\todo{Grading requires \emph{every} service: add \code{/metrics} to the promoter service and a Prometheus job
-for it, and show rate, error rate and p95 \emph{per service} on the dashboard (panels are currently per route of
-the event service). Consider an explicit error counter in addition to the \code{status_code} label.}
 
 \paragraph{Demo.} Send traffic with some failing requests (for example 503s with
 Places failing) and show the request rate, error rate and p95 panels change.
@@ -708,19 +708,17 @@ Compose stack on 2026-12-11.
 % ===========================================================================
 \subsection{OpenAPI specification}
 
-The event service's OpenAPI 3.1 file is \repo{openapi/event-service.yaml}, also served live at
-\code{GET /openapi.json}. It is \textbf{generated from the code}: every route is declared once with
-\code{defineRoute} (\repo{services/event-service/src/adapters/http/route.ts}), with Zod schemas for the path,
-query, body and every response. The same declaration validates requests at run time and writes the file
-(\code{npm run openapi}). CI runs \code{npm run openapi:check} and fails if the committed file differs from the
-code, so the file cannot drift from the running service. Errors are documented as problem+json (RFC~9457) with
+The OpenAPI 3.1 files are \repo{openapi/event-service.yaml} and \repo{openapi/promoter-service.yaml}, also served live at
+\code{GET /openapi.json} on each service. They are \textbf{generated from the code}: every route is declared once with
+\code{defineRoute} (\repo{adapters/http/route.ts} in each service), with Zod schemas for the path,
+query, body and every response. The same declaration validates requests at run time and writes the files
+(\code{npm run openapi}). CI runs \code{npm run openapi:check} (failing if the committed files differ from the
+code) and lints both files with \code{npx @redocly/cli lint openapi/*.yaml}, so the specifications stay valid and cannot drift from the running services. Errors are documented as problem+json (RFC~9457) with
 a stable \code{type}, \code{urn:group2:problem:<code>}.
 
 \paragraph{Why generated.} A hand-written file is easy to forget when a route changes, and the grading checks
 that paths, status codes and bodies match the running service. Generating the file from the validation schemas
 makes that true by construction.
-\todo{OpenAPI file for the promoter service; validate both files with a linter (for example Redocly) and say
-so.}
 
 % ===========================================================================
 \subsection{Secrets management}

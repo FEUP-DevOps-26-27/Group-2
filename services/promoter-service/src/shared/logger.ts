@@ -1,11 +1,20 @@
-import { pino, type Logger } from 'pino';
-import type { Config } from '../config.js';
+import { pino, type Logger as PinoLogger } from 'pino';
 
-export type { Logger };
+export type Logger = PinoLogger;
 
-export function createLogger(config: Pick<Config, 'NODE_ENV' | 'LOG_LEVEL'>): Logger {
+export interface LoggerOptions {
+  level: string;
+  nodeEnv: string;
+}
+
+export function createLogger({ level, nodeEnv }: LoggerOptions): Logger {
+  // Pretty output only for a developer's terminal; containers (even with NODE_ENV=development)
+  // write JSON with level names so Loki can parse them.
+  const pretty = nodeEnv === 'development' && process.stdout.isTTY;
   return pino({
-    level: config.LOG_LEVEL,
-    ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
+    level,
+    ...(pretty
+      ? { transport: { target: 'pino-pretty' } }
+      : { formatters: { level: (label: string) => ({ level: label }) } }),
   });
 }
