@@ -13,6 +13,7 @@ import { PostponeEvent } from '../../../src/application/commands/postpone-event.
 import { UpdateEvent } from '../../../src/application/commands/update-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
+import { GetReviewEligibility } from '../../../src/application/queries/get-review-eligibility.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { CancellationReason } from '../../../src/domain/event-lifecycle.js';
 import { Venue } from '../../../src/domain/place.js';
@@ -32,14 +33,16 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent, updateEvent)', () => {
+describe('events routes (getReviewEligibility, createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent, updateEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
+  const completedAtVenue = anEvent({ status: 'COMPLETED', placeId: VENUE_ID });
   let places: FakePlaces;
   let promoters: FakePromoters;
   let tickets: FakeTickets;
   let store: InMemoryEvents;
   let app: ReturnType<typeof createApp>;
+  let internalApp: ReturnType<typeof createApp>;
 
   beforeEach(() => {
     places = new FakePlaces();
@@ -49,9 +52,10 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
     );
     promoters = new FakePromoters('promoter-1');
     tickets = new FakeTickets();
-    store = new InMemoryEvents(draft, published);
+    store = new InMemoryEvents(draft, published, completedAtVenue);
     const integrationEvents = new IntegrationEventMapper();
     const routes = eventsRoutes({
+      getReviewEligibility: new GetReviewEligibility(store),
       createEvent: new CreateEvent(promoters, store.unitOfWork()),
       requestPlaces: new RequestPlaces(store, places),
       bookPlace: new BookPlace(
@@ -84,6 +88,41 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       routes,
       documentedRoutes: eventsRouteDefinitions,
       verifier: testVerifier,
+    });
+    internalApp = createApp({
+      logger: pino({ level: 'silent' }),
+      routes,
+      documentedRoutes: eventsRouteDefinitions,
+      verifier: testVerifier,
+      listener: 'internal',
+    });
+  });
+
+  describe('GET /events/review-eligibility', () => {
+    const query = { venueId: VENUE_ID, userId: 'promoter-1' };
+    const eligibility = (q: Record<string, string>, service = 'reviews') =>
+      request(internalApp)
+        .get('/events/review-eligibility')
+        .query(q)
+        .set('X-Service-Name', service);
+
+    it('200 true for a COMPLETED event of the user at the venue, false otherwise', async () => {
+      const yes = await eligibility(query);
+      expect(yes.status).toBe(200);
+      expect(yes.body).toEqual({ eligible: true });
+      const no = await eligibility({ ...query, userId: 'promoter-2' });
+      expect(no.status).toBe(200);
+      expect(no.body).toEqual({ eligible: false });
+    });
+
+    it('400 when venueId or userId is missing, or venueId is not a uuid', async () => {
+      expect((await eligibility({ userId: query.userId })).status).toBe(400);
+      expect((await eligibility({ venueId: query.venueId })).status).toBe(400);
+      expect((await eligibility({ ...query, venueId: 'venue-1' })).status).toBe(400);
+    });
+
+    it('403 for a service other than reviews', async () => {
+      expect((await eligibility(query, 'tickets')).status).toBe(403);
     });
   });
 
