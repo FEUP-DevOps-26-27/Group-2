@@ -6,6 +6,7 @@ import type { DeleteEvent } from '../../../application/commands/delete-event.js'
 import type { PublishEvent } from '../../../application/commands/publish-event.js';
 import type { PostponeEvent } from '../../../application/commands/postpone-event.js';
 import type { UpdateEvent } from '../../../application/commands/update-event.js';
+import type { GetReviewEligibility } from '../../../application/queries/get-review-eligibility.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
 import { CancellationReason } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
@@ -273,7 +274,34 @@ export const updateEventRoute = defineRoute({
   },
 });
 
+export const getReviewEligibilityRoute = defineRoute({
+  operationId: 'getReviewEligibility',
+  method: 'get',
+  path: '/events/review-eligibility',
+  summary: 'May a user review a place as its promoter',
+  description:
+    'Eligible when the user (the promoterId) has at least one COMPLETED event at the venue (Places venue id, the event placeId). Computed from our own events; a user who is not a promoter or has no events gets false. Reviews (Group 1) only.',
+  tags: ['Events'],
+  auth: { services: ['reviews'] },
+  request: {
+    query: z.object({
+      venueId: z.uuid().describe('Venue id from Places (Group 5).'),
+      userId: z.string().trim().min(1).describe('User id from Users (Group 4).'),
+    }),
+  },
+  responses: {
+    200: jsonResponse(
+      z.object({ eligible: z.boolean() }),
+      'Whether the user may review the place as its promoter.',
+    ),
+    400: problemResponse('venueId or userId is missing or invalid.'),
+    401: problemResponse('Missing X-Service-Name.'),
+    403: problemResponse('The calling service is not Reviews.'),
+  },
+});
+
 export const eventsRouteDefinitions = [
+  getReviewEligibilityRoute,
   createEventRoute,
   requestPlacesRoute,
   bookPlaceRoute,
@@ -285,6 +313,7 @@ export const eventsRouteDefinitions = [
 ];
 
 export interface EventsUseCases {
+  getReviewEligibility: GetReviewEligibility;
   createEvent: CreateEvent;
   requestPlaces: RequestPlaces;
   bookPlace: BookPlace;
@@ -298,6 +327,10 @@ export interface EventsUseCases {
 /** Binds the event routes to their use cases (called by the composition root). */
 export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
   return [
+    // Before any GET /events/:eventId, so `review-eligibility` is not read as an event id.
+    bind(getReviewEligibilityRoute, async ({ query }, res) => {
+      res.json(await useCases.getReviewEligibility.execute(query.venueId, query.userId));
+    }),
     bind(createEventRoute, async ({ body }, res) => {
       const { userId } = identity(res);
       const created = await useCases.createEvent.execute(userId!, {

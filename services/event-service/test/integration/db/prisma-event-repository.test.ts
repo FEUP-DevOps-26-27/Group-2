@@ -129,6 +129,7 @@ describeDb('PrismaEventRepository', () => {
   it('hasCompletedEventAt is true only for a COMPLETED event at that place', async () => {
     await repo.add(anEvent({ promoterId: 'p1', placeId: 'v1', status: 'COMPLETED' }));
     await repo.add(anEvent({ promoterId: 'p1', placeId: 'v2' }));
+    await repo.add(anEvent({ promoterId: 'p1', placeId: 'v2', status: 'CANCELLED' }));
     expect(await repo.hasCompletedEventAt('p1', 'v1')).toBe(true);
     expect(await repo.hasCompletedEventAt('p1', 'v2')).toBe(false);
     expect(await repo.hasCompletedEventAt('p2', 'v1')).toBe(false);

@@ -194,6 +194,92 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /events/review-eligibility:
+    get:
+      operationId: getReviewEligibility
+      summary: May a user review a place as its promoter
+      description: |-
+        Eligible when the user (the promoterId) has at least one COMPLETED event at the venue (Places venue id, the event placeId). Computed from our own events; a user who is not a promoter or has no events gets false. Reviews (Group 1) only.
+
+        Internal: callable only by the services: reviews (`X-Service-Name`, internal listener only).
+      tags:
+        - Events
+      security:
+        - serviceName: []
+      x-allowed-services:
+        - reviews
+      x-internal: true
+      parameters:
+        - in: query
+          name: venueId
+          schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            description: Venue id from Places (Group 5).
+          required: true
+          description: Venue id from Places (Group 5).
+        - in: query
+          name: userId
+          schema:
+            type: string
+            minLength: 1
+            description: User id from Users (Group 4).
+          required: true
+          description: User id from Users (Group 4).
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Whether the user may review the place as its promoter.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  eligible:
+                    type: boolean
+                required:
+                  - eligible
+                additionalProperties: false
+        "400":
+          description: venueId or userId is missing or invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Missing X-Service-Name.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: The calling service is not Reviews.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /events:
     post:
       operationId: createEvent
