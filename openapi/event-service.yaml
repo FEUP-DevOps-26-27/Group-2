@@ -770,6 +770,148 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+    put:
+      operationId: updateEvent
+      summary: Update a DRAFT or PUBLISHED event
+      description: |-
+        Replaces title, description, category, maxTickets and minAge (left out = no minimum age). A placeId other than the current one books that venue with Places (Group 5) for the event days: a Booking if the event has none, a Rebooking if it has one. maxTickets must fit the capacity of the place and, while PUBLISHED, cover the tickets already taken (Tickets, Group 3). A PUBLISHED event writes EventPlaceChanged (new place) or EventUpdated (new title or maxTickets) to the outbox in the same transaction. Dates change only through postponeEvent. Owner only.
+
+        Requires the role: promoter.
+      tags:
+        - Events
+      security:
+        - bearerAuth: []
+      x-required-roles:
+        - promoter
+      parameters:
+        - in: path
+          name: eventId
+          schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+          required: true
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 5000
+                category:
+                  type: string
+                  enum:
+                    - MUSIC
+                    - THEATER
+                    - SPORTS
+                    - CONFERENCE
+                    - OTHER
+                maxTickets:
+                  type: integer
+                  exclusiveMinimum: 0
+                  maximum: 9007199254740991
+                minAge:
+                  anyOf:
+                    - type: integer
+                      minimum: 0
+                      maximum: 9007199254740991
+                    - type: "null"
+                placeId:
+                  description: The venue the event must have; the current one, or none, keeps the place.
+                  type: string
+                  format: uuid
+                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+              required:
+                - title
+                - description
+                - category
+                - maxTickets
+      responses:
+        "204":
+          description: The event is updated.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+        "400":
+          description: Invalid event id or body.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: The token lacks the promoter role, or the caller does not own the event.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: The event does not exist.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: The event is not DRAFT or PUBLISHED, maxTickets exceeds the capacity of the place or is below the tickets already taken, Places refuses the booking (for example the days are taken), or the event was changed concurrently.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Places does not know the venue or refuses the booking as invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: Places or Tickets is unavailable.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /events/{eventId}/publish:
     post:
       operationId: publishEvent

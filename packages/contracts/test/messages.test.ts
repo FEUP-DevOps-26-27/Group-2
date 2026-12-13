@@ -6,6 +6,7 @@ import {
   eventPlaceChangedMessageSchema,
   eventPostponedMessageSchema,
   eventPublishedMessageSchema,
+  eventUpdatedMessageSchema,
   EXCHANGES,
   MESSAGE_TYPES,
   SERVICE_NAMES,
@@ -64,6 +65,12 @@ const cases = [
       maxTickets: 50,
     },
     required: 'newPlaceId',
+  },
+  {
+    name: 'EventUpdated',
+    schema: eventUpdatedMessageSchema,
+    payload: { eventId: 'e1', title: 'Concert (new date)', maxTickets: 80 },
+    required: 'maxTickets',
   },
   {
     name: 'EventCancelled',

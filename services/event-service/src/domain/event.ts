@@ -4,6 +4,7 @@ import {
   EventPlaceChanged,
   EventPostponed,
   EventPublished,
+  EventUpdated,
   type EventDomainEvent,
 } from './domain-events.js';
 import {
@@ -195,6 +196,11 @@ export class Event {
 
   // ================================================================== updateEvent
 
+  /** updateEvent state precondition (DRAFT or PUBLISHED), checked before Groups 3 and 5 are called. */
+  assertCanBeUpdated(): void {
+    EventLifecycle.assertAllows('update', this._status);
+  }
+
   /** Step 1: which facts the use case must fetch from Groups 5 and 3 for this edit. */
   editRequirements(edit: EventEdit): EditRequirements {
     const current = this._details.ticketLimit;
@@ -228,7 +234,8 @@ export class Event {
 
   /**
    * Step 3 (updateEvent): applies the edit. If the place changes, `newBooking` is the booking
-   * Group 5 just accepted. While on sale, a new place is announced with EventPlaceChanged.
+   * Group 5 just accepted. While on sale, a new place is announced with EventPlaceChanged; a new
+   * title or maxTickets without a new place is announced with EventUpdated.
    */
   changeDetails(edit: EventEdit, facts: EditFacts, newBooking?: PlaceBooking): void {
     this.checkEdit(edit, facts);
@@ -240,8 +247,23 @@ export class Event {
     }
 
     const previousPlaceId = this._booking?.placeId ?? null;
+    const previous = this._details;
     this._details = edit.details;
-    if (!placeChanges || !newBooking) return;
+    if (!placeChanges || !newBooking) {
+      const announced =
+        previous.title !== edit.details.title ||
+        !previous.ticketLimit.equals(edit.details.ticketLimit);
+      if (announced && EventLifecycle.isOnSale(this._status)) {
+        this.recorded.push(
+          new EventUpdated({
+            eventId: this.eventId,
+            title: edit.details.title,
+            maxTickets: edit.details.ticketLimit.value,
+          }),
+        );
+      }
+      return;
+    }
 
     this._booking = newBooking;
     if (EventLifecycle.isOnSale(this._status)) {

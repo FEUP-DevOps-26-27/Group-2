@@ -5,6 +5,7 @@ import type { CancelEvent } from '../../../application/commands/cancel-event.js'
 import type { DeleteEvent } from '../../../application/commands/delete-event.js';
 import type { PublishEvent } from '../../../application/commands/publish-event.js';
 import type { PostponeEvent } from '../../../application/commands/postpone-event.js';
+import type { UpdateEvent } from '../../../application/commands/update-event.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
 import { CancellationReason } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
@@ -232,6 +233,46 @@ export const postponeEventRoute = defineRoute({
   },
 });
 
+export const updateEventRoute = defineRoute({
+  operationId: 'updateEvent',
+  method: 'put',
+  path: '/events/:eventId',
+  summary: 'Update a DRAFT or PUBLISHED event',
+  description:
+    'Replaces title, description, category, maxTickets and minAge (left out = no minimum age). A placeId other than the current one books that venue with Places (Group 5) for the event days: a Booking if the event has none, a Rebooking if it has one. maxTickets must fit the capacity of the place and, while PUBLISHED, cover the tickets already taken (Tickets, Group 3). A PUBLISHED event writes EventPlaceChanged (new place) or EventUpdated (new title or maxTickets) to the outbox in the same transaction. Dates change only through postponeEvent. Owner only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: {
+    params: eventParams,
+    body: z.object({
+      title: z.string().trim().min(1).max(200),
+      description: z.string().max(5000),
+      category: z.enum(['MUSIC', 'THEATER', 'SPORTS', 'CONFERENCE', 'OTHER']),
+      maxTickets: z.int().positive(),
+      minAge: z.int().nonnegative().nullable().optional(),
+      placeId: z
+        .uuid()
+        .optional()
+        .describe('The venue the event must have; the current one, or none, keeps the place.'),
+    }),
+  },
+  responses: {
+    204: { description: 'The event is updated.' },
+    400: problemResponse('Invalid event id or body.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse(
+      'The event is not DRAFT or PUBLISHED, maxTickets exceeds the capacity of the place or is below the tickets already taken, Places refuses the booking (for example the days are taken), or the event was changed concurrently.',
+    ),
+    422: problemResponse('Places does not know the venue or refuses the booking as invalid.'),
+    503: problemResponse('Places or Tickets is unavailable.'),
+  },
+});
+
 export const eventsRouteDefinitions = [
   createEventRoute,
   requestPlacesRoute,
@@ -240,6 +281,7 @@ export const eventsRouteDefinitions = [
   deleteEventRoute,
   publishEventRoute,
   postponeEventRoute,
+  updateEventRoute,
 ];
 
 export interface EventsUseCases {
@@ -250,6 +292,7 @@ export interface EventsUseCases {
   deleteEvent: DeleteEvent;
   publishEvent: PublishEvent;
   postponeEvent: PostponeEvent;
+  updateEvent: UpdateEvent;
 }
 
 /** Binds the event routes to their use cases (called by the composition root). */
@@ -295,6 +338,11 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
         new Date(body.newStartDateTime),
         new Date(body.newEndDateTime),
       );
+      res.status(204).end();
+    }),
+    bind(updateEventRoute, async ({ params, body }, res) => {
+      const { userId } = identity(res);
+      await useCases.updateEvent.execute(params.eventId, userId!, body);
       res.status(204).end();
     }),
   ];

@@ -10,13 +10,20 @@ import { CancelEvent } from '../../../src/application/commands/cancel-event.js';
 import { DeleteEvent } from '../../../src/application/commands/delete-event.js';
 import { PublishEvent } from '../../../src/application/commands/publish-event.js';
 import { PostponeEvent } from '../../../src/application/commands/postpone-event.js';
+import { UpdateEvent } from '../../../src/application/commands/update-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { CancellationReason } from '../../../src/domain/event-lifecycle.js';
 import { Venue } from '../../../src/domain/place.js';
 import { aDraft, anEvent } from '../../support/events.js';
-import { FakePlaces, FakePromoters, InMemoryEvents, SilentLogger } from '../../support/fakes.js';
+import {
+  FakePlaces,
+  FakePromoters,
+  FakeTickets,
+  InMemoryEvents,
+  SilentLogger,
+} from '../../support/fakes.js';
 import { asUser, testVerifier } from '../../support/auth.js';
 import { createApp } from '../../../src/adapters/http/app.js';
 import { eventsRouteDefinitions } from '../../../src/adapters/http/routes/events.routes.js';
@@ -25,11 +32,12 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent)', () => {
+describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent, updateEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   let places: FakePlaces;
   let promoters: FakePromoters;
+  let tickets: FakeTickets;
   let store: InMemoryEvents;
   let app: ReturnType<typeof createApp>;
 
@@ -40,6 +48,7 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       Venue.of({ placeId: VENUE_ID, name: 'Coliseu', city: 'Porto', capacity: 500 }),
     );
     promoters = new FakePromoters('promoter-1');
+    tickets = new FakeTickets();
     store = new InMemoryEvents(draft, published);
     const integrationEvents = new IntegrationEventMapper();
     const routes = eventsRoutes({
@@ -59,6 +68,14 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
         store,
         store.unitOfWork(),
         integrationEvents,
+        new BookingFlow(places, new SilentLogger()),
+      ),
+      updateEvent: new UpdateEvent(
+        store,
+        store.unitOfWork(),
+        integrationEvents,
+        places,
+        tickets,
         new BookingFlow(places, new SilentLogger()),
       ),
     });
@@ -601,6 +618,109 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
     it('503 when Places is unavailable', async () => {
       places.bookFailure = new DependencyUnavailableError('places');
       expect((await postpone(published.eventId, otherDay)).status).toBe(503);
+      expect(store.outbox).toEqual([]);
+    });
+  });
+  describe('PUT /events/:eventId', () => {
+    // `published` is booked at venue-1 (capacity 500).
+    beforeEach(() => {
+      places.venues.set(
+        'venue-1',
+        Venue.of({ placeId: 'venue-1', name: 'Coliseu', city: 'Porto', capacity: 500 }),
+      );
+    });
+
+    const put = (eventId: string, body: unknown, headers: Record<string, string> = OWNER) =>
+      request(app)
+        .put(`/events/${eventId}`)
+        .set(headers)
+        .send(body as object);
+    const body = (overrides: Record<string, unknown> = {}) => ({
+      title: 'Concert',
+      description: 'A concert',
+      category: 'MUSIC',
+      maxTickets: 100,
+      ...overrides,
+    });
+
+    it('204 for a DRAFT: details saved, no other group called', async () => {
+      const res = await put(draft.eventId, body({ title: 'New', minAge: 16 }));
+      expect(res.status).toBe(204);
+      expect(res.text).toBe('');
+      expect(store.get(draft.eventId).toSnapshot()).toMatchObject({ title: 'New', minAge: 16 });
+      expect(tickets.calls).toEqual([]);
+      expect(places.getVenueCalls).toEqual([]);
+    });
+
+    it('204 for a DRAFT getting its first place: Booking with Places', async () => {
+      expect((await put(draft.eventId, body({ placeId: VENUE_ID }))).status).toBe(204);
+      expect(places.bookCalls).toHaveLength(1);
+      expect(store.get(draft.eventId).booking?.placeId).toBe(VENUE_ID);
+    });
+
+    it('204 for a PUBLISHED new title: EventUpdated in the outbox', async () => {
+      expect((await put(published.eventId, body({ title: 'Renamed' }))).status).toBe(204);
+      expect(store.outbox.map((m) => m.type)).toEqual(['EventUpdated']);
+    });
+
+    it('204 for a PUBLISHED new place: Rebooking and EventPlaceChanged', async () => {
+      const res = await put(published.eventId, body({ placeId: VENUE_ID }));
+      expect(res.status).toBe(204);
+      expect(places.bookCalls[0]?.replacesBookingId).toBe(published.reservationId);
+      expect(store.outbox.map((m) => m.type)).toEqual(['EventPlaceChanged']);
+    });
+
+    it('400 for an invalid id or body', async () => {
+      expect((await put('nope', body())).status).toBe(400);
+      expect((await put(draft.eventId, body({ category: 'CINEMA' }))).status).toBe(400);
+      expect((await put(draft.eventId, body({ maxTickets: 0 }))).status).toBe(400);
+      expect((await put(draft.eventId, body({ minAge: -1 }))).status).toBe(400);
+      expect((await put(draft.eventId, body({ placeId: 'x' }))).status).toBe(400);
+      expect((await put(draft.eventId, { title: 'Only a title' })).status).toBe(400);
+    });
+
+    it('401 without a token, 403 for a client, 403 for another user', async () => {
+      expect((await put(draft.eventId, body(), {})).status).toBe(401);
+      const client = await put(draft.eventId, body(), CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect((await put(draft.eventId, body(), await asUser('x'))).status).toBe(403);
+    });
+
+    it('404 for an unknown event', async () => {
+      expect((await put(randomUUID(), body())).status).toBe(404);
+    });
+
+    it('409 for a CANCELLED event', async () => {
+      const cancelled = anEvent({ status: 'CANCELLED' });
+      await store.add(cancelled);
+      expect((await put(cancelled.eventId, body())).status).toBe(409);
+    });
+
+    it('409 when maxTickets is below the tickets taken or above the capacity', async () => {
+      tickets.taken.set(published.eventId, 50);
+      const sold = await put(published.eventId, body({ maxTickets: 49 }));
+      expect(sold.status).toBe(409);
+      expect(sold.body.type).toBe('urn:group2:problem:tickets-already-sold');
+      const big = await put(published.eventId, body({ maxTickets: 600, placeId: VENUE_ID }));
+      expect(big.status).toBe(409);
+      expect(big.body.type).toBe('urn:group2:problem:capacity-exceeded');
+      expect(places.bookCalls).toEqual([]);
+    });
+
+    it('409 and 422 when Places refuses the booking', async () => {
+      places.bookFailure = new PlacesRefusedError('conflict', 'days-taken', 'taken');
+      expect((await put(published.eventId, body({ placeId: VENUE_ID }))).status).toBe(409);
+      places.bookFailure = null;
+      expect((await put(published.eventId, body({ placeId: randomUUID() }))).status).toBe(422);
+    });
+
+    it('503 when Tickets or Places is unavailable', async () => {
+      tickets.failure = new DependencyUnavailableError('tickets');
+      expect((await put(published.eventId, body({ maxTickets: 40 }))).status).toBe(503);
+      tickets.failure = null;
+      places.failure = new DependencyUnavailableError('places');
+      expect((await put(published.eventId, body({ maxTickets: 40 }))).status).toBe(503);
       expect(store.outbox).toEqual([]);
     });
   });
