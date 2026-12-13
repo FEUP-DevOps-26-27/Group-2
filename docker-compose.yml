@@ -16,12 +16,13 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: 3001
+      INTERNAL_PORT: 3004
       JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
       JWT_JWKS_URL: ${JWT_JWKS_URL:-}
       DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
     depends_on:
-      promoter-db:
-        condition: service_healthy
+      promoter-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
@@ -33,6 +34,18 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Applies the Prisma migrations, then exits. promoter-api starts only after it succeeds.
+  promoter-migrate:
+    build:
+      context: .
+      dockerfile: services/promoter-service/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
+    depends_on:
+      promoter-db:
+        condition: service_healthy
 
   promoter-db:
     image: postgres:17-alpine
