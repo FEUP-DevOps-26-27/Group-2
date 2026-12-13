@@ -11,12 +11,12 @@ timeout), charge for background workers, or expire free databases. One instance 
 as locally, always on, with the data in named volumes; it is paid from the AWS Free plan credits (about
 $13/month for `t3.micro`, 20 GB and a public IPv4), and the account cannot be charged beyond them.
 
-| File                           | What                                                                    |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| `compose.yaml`                 | the services, their databases, the edge and Caddy; only 80 and 443 open |
-| `Caddyfile`                    | HTTPS (Let's Encrypt, renewed by Caddy) in front of the edge            |
-| `.env.example`                 | every variable; the real `.env` exists only on the instance             |
-| `.github/workflows/deploy.yml` | deploys every green CI run on `main` (or by hand)                       |
+| File                           | What                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `compose.yaml`                 | the services, their databases, the edge and Caddy; only 80 and 443 open     |
+| `Caddyfile`                    | HTTPS (Let's Encrypt, renewed by Caddy) in front of the edge                |
+| `.env.example`                 | every variable; the real `.env` exists only on the instance                 |
+| `.github/workflows/deploy.yml` | deploys every green CI run on `main` (or by hand); checks the config on PRs |
 
 ## 1. The instance (once)
 

@@ -7,22 +7,46 @@ name: Deploy
 # Repository secrets: DEPLOY_HOST (public IP), DEPLOY_SSH_KEY (the .pem private key),
 # DEPLOY_KNOWN_HOSTS (`ssh-keyscan -t ed25519 <ip>`, so the runner trusts only our instance).
 # Repository variable: DEPLOY_DOMAIN (G2_DOMAIN, e.g. 203-0-113-10.sslip.io). Steps: deploy/prod/README.md.
+# Pull requests that touch the production files only run `check`: they never deploy.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
   workflow_dispatch:
-
-# One deploy at a time, and never cancelled halfway through.
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
+  pull_request:
+    paths: ['deploy/prod/**', 'deploy/edge/**', '.github/workflows/deploy.yml']
 
 permissions:
   contents: read
 
 jobs:
+  # The production configuration is valid: Compose resolves it with every variable set (placeholder
+  # values), and Caddy accepts the Caddyfile. The images themselves are built by CI (docker-build).
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-check-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compose configuration
+        run: |
+          sed -e 's/^G2_DOMAIN=$/G2_DOMAIN=example.test/' -e 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=check/' \
+            -e 's|^BROKER_URL=$|BROKER_URL=amqps://user:pass@broker.example.test:5671|' \
+            -e 's#^\(JWT_ISSUER\|PLACES_API_URL\|TICKETS_API_URL\|REVIEWS_API_URL\)=$#\1=https://example.test#' \
+            deploy/prod/.env.example > "$RUNNER_TEMP/prod.env"
+          docker compose -f deploy/prod/compose.yaml --env-file "$RUNNER_TEMP/prod.env" config --quiet
+
+      - name: Caddyfile
+        run: |
+          image="$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' deploy/prod/compose.yaml)"
+          docker run --rm -e G2_DOMAIN=example.test -v "$PWD/deploy/prod/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            "$image" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
   deploy:
     # Skipped until the instance is set up (no DEPLOY_DOMAIN variable yet), so main stays green.
     if: >-
@@ -30,6 +54,10 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # One deploy at a time, and never cancelled halfway through.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     environment:
       name: production
       url: https://${{ vars.DEPLOY_DOMAIN }}
