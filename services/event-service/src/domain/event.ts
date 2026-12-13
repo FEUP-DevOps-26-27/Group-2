@@ -310,11 +310,21 @@ export class Event {
 
   // ================================================================== publishEvent
 
+  /**
+   * publishEvent preconditions that need no venue (DRAFT, a booked place, a start in the future),
+   * checked before Places is called.
+   */
+  checkPublish(now: Date): void {
+    EventLifecycle.assertAllows('publish', this._status);
+    this.requireBooking();
+    if (!this._schedule.startsAfter(now)) throw new EventAlreadyStartedError();
+  }
+
   /** publishEvent (spec §2.3): DRAFT → PUBLISHED, records EventPublished. */
   publish(venue: Venue, now: Date): void {
+    this.checkPublish(now);
     const next = EventLifecycle.next('publish', this._status);
     const booking = this.requireBooking();
-    if (!this._schedule.startsAfter(now)) throw new EventAlreadyStartedError();
     venue.assertCanHold(this._details.ticketLimit);
 
     this._booking = booking.withPlaceCopyFrom(venue);

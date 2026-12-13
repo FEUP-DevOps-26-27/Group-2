@@ -3,6 +3,7 @@ import type { BookPlace } from '../../../application/commands/book-place.js';
 import type { CreateEvent } from '../../../application/commands/create-event.js';
 import type { CancelEvent } from '../../../application/commands/cancel-event.js';
 import type { DeleteEvent } from '../../../application/commands/delete-event.js';
+import type { PublishEvent } from '../../../application/commands/publish-event.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
 import { CancellationReason } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
@@ -168,12 +169,40 @@ export const deleteEventRoute = defineRoute({
   },
 });
 
+export const publishEventRoute = defineRoute({
+  operationId: 'publishEvent',
+  method: 'post',
+  path: '/events/:eventId/publish',
+  summary: 'Publish a DRAFT event',
+  description:
+    'Transitions a DRAFT with a booked place and a start in the future to PUBLISHED. Reads the venue from Places (Group 5) to check that its capacity holds maxTickets and to refresh the place name and city, then writes EventPublished to the outbox in the same transaction. Owner only.',
+  tags: ['Events'],
+  auth: { roles: ['promoter'] },
+  callsOtherServices: true,
+  request: { params: eventParams },
+  responses: {
+    204: { description: 'The event is published.' },
+    400: problemResponse('Invalid event id.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    403: problemResponse(
+      'The token lacks the promoter role, or the caller does not own the event.',
+    ),
+    404: problemResponse('The event does not exist.'),
+    409: problemResponse(
+      'The event is not a DRAFT, has no booked place, has already started, the place holds fewer people than maxTickets, or the event was changed concurrently.',
+    ),
+    422: problemResponse('Places does not know the booked venue.'),
+    503: problemResponse('Places is unavailable.'),
+  },
+});
+
 export const eventsRouteDefinitions = [
   createEventRoute,
   requestPlacesRoute,
   bookPlaceRoute,
   cancelEventRoute,
   deleteEventRoute,
+  publishEventRoute,
 ];
 
 export interface EventsUseCases {
@@ -182,6 +211,7 @@ export interface EventsUseCases {
   bookPlace: BookPlace;
   cancelEvent: CancelEvent;
   deleteEvent: DeleteEvent;
+  publishEvent: PublishEvent;
 }
 
 /** Binds the event routes to their use cases (called by the composition root). */
@@ -212,6 +242,11 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
     bind(deleteEventRoute, async ({ params }, res) => {
       const { userId } = identity(res);
       await useCases.deleteEvent.execute(params.eventId, userId!);
+      res.status(204).end();
+    }),
+    bind(publishEventRoute, async ({ params }, res) => {
+      const { userId } = identity(res);
+      await useCases.publishEvent.execute(params.eventId, userId!);
       res.status(204).end();
     }),
   ];

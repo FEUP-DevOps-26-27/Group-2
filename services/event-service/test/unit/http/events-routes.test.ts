@@ -8,6 +8,7 @@ import { BookPlace } from '../../../src/application/commands/book-place.js';
 import { CreateEvent } from '../../../src/application/commands/create-event.js';
 import { CancelEvent } from '../../../src/application/commands/cancel-event.js';
 import { DeleteEvent } from '../../../src/application/commands/delete-event.js';
+import { PublishEvent } from '../../../src/application/commands/publish-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
@@ -23,7 +24,7 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent)', () => {
+describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   let places: FakePlaces;
@@ -52,6 +53,7 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       ),
       cancelEvent: new CancelEvent(store.unitOfWork(), integrationEvents),
       deleteEvent: new DeleteEvent(store, store.unitOfWork(), places),
+      publishEvent: new PublishEvent(store, store.unitOfWork(), integrationEvents, places),
     });
     app = createApp({
       logger: pino({ level: 'silent' }),
@@ -413,6 +415,94 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       places.cancelBooking = () => Promise.reject(new DependencyUnavailableError('places'));
       expect((await del(booked.eventId)).status).toBe(503);
       expect(store.has(booked.eventId)).toBe(true);
+    });
+  });
+  describe('POST /events/:eventId/publish', () => {
+    const publish = (eventId: string, headers: Record<string, string> = OWNER) =>
+      request(app).post(`/events/${eventId}/publish`).set(headers);
+    const DAY = 24 * 60 * 60 * 1000;
+    const bookedDraft = (overrides: Parameters<typeof aDraft>[0] = {}) =>
+      aDraft({
+        maxTickets: 100,
+        placeId: VENUE_ID,
+        reservationId: randomUUID(),
+        placeName: 'Old name',
+        city: 'Old city',
+        startDateTime: new Date(Date.now() + 10 * DAY),
+        endDateTime: new Date(Date.now() + 11 * DAY),
+        ...overrides,
+      });
+
+    it('204: PUBLISHED, place copy refreshed, EventPublished in the outbox', async () => {
+      const draftWithPlace = bookedDraft();
+      await store.add(draftWithPlace);
+      const res = await publish(draftWithPlace.eventId);
+      expect(res.status).toBe(204);
+      expect(res.text).toBe('');
+      const saved = store.get(draftWithPlace.eventId);
+      expect(saved.status).toBe('PUBLISHED');
+      expect(saved.booking).toMatchObject({ placeName: 'Coliseu', city: 'Porto' });
+      expect(store.outbox.map((m) => m.type)).toEqual(['EventPublished']);
+    });
+
+    it('400 for an invalid event id', async () => {
+      expect((await publish('nope')).status).toBe(400);
+    });
+
+    it('401 without a token, 403 for a client, 403 for another user', async () => {
+      const draftWithPlace = bookedDraft();
+      await store.add(draftWithPlace);
+      expect((await publish(draftWithPlace.eventId, {})).status).toBe(401);
+      const client = await publish(draftWithPlace.eventId, CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect((await publish(draftWithPlace.eventId, await asUser('someone'))).status).toBe(403);
+      expect(store.get(draftWithPlace.eventId).status).toBe('DRAFT');
+    });
+
+    it('404 for an unknown event', async () => {
+      expect((await publish(randomUUID())).status).toBe(404);
+    });
+
+    it('409 when not a DRAFT, without a place, or already started', async () => {
+      expect((await publish(published.eventId)).status).toBe(409);
+      const noPlace = await publish(draft.eventId);
+      expect(noPlace.status).toBe(409);
+      expect(noPlace.body.type).toBe('urn:group2:problem:no-place-booked');
+      const started = bookedDraft({
+        startDateTime: new Date(Date.now() - DAY),
+        endDateTime: new Date(Date.now() + DAY),
+      });
+      await store.add(started);
+      const res = await publish(started.eventId);
+      expect(res.status).toBe(409);
+      expect(res.body.type).toBe('urn:group2:problem:event-already-started');
+      expect(places.getVenueCalls).toEqual([]);
+      expect(store.outbox).toEqual([]);
+    });
+
+    it('409 when the place holds fewer people than maxTickets', async () => {
+      const tooBig = bookedDraft({ maxTickets: 1000 });
+      await store.add(tooBig);
+      const res = await publish(tooBig.eventId);
+      expect(res.status).toBe(409);
+      expect(res.body.type).toBe('urn:group2:problem:capacity-exceeded');
+      expect(store.get(tooBig.eventId).status).toBe('DRAFT');
+    });
+
+    it('422 when Places does not know the booked venue', async () => {
+      const unknown = bookedDraft({ placeId: randomUUID() });
+      await store.add(unknown);
+      expect((await publish(unknown.eventId)).status).toBe(422);
+    });
+
+    it('503 when Places is unavailable; the event stays a DRAFT', async () => {
+      const draftWithPlace = bookedDraft();
+      await store.add(draftWithPlace);
+      places.failure = new DependencyUnavailableError('places');
+      expect((await publish(draftWithPlace.eventId)).status).toBe(503);
+      expect(store.get(draftWithPlace.eventId).status).toBe('DRAFT');
+      expect(store.outbox).toEqual([]);
     });
   });
 });
