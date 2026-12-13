@@ -6,6 +6,7 @@ import type {
   EventRepository,
   OutboxMessage,
   PlacesClient,
+  PromoterClient,
   TransactionContext,
   UnitOfWork,
   VenueOffer,
@@ -75,8 +76,9 @@ export class InMemoryEvents implements EventRepository {
     this.rows.set(event.eventId, { ...event.toSnapshot(), version: event.version + 1 });
     return Promise.resolve();
   }
-  add(): Promise<void> {
-    throw new Error('not used');
+  add(event: Event): Promise<void> {
+    this.rows.set(event.eventId, event.toSnapshot());
+    return Promise.resolve();
   }
   search(): never {
     throw new Error('not used');
@@ -110,6 +112,24 @@ export class InMemoryEvents implements EventRepository {
       processedMessages: { markProcessed: () => Promise.resolve(true) },
     };
     return { run: (work) => work(tx) };
+  }
+}
+
+/** In-memory Promoter service: the known promoters, an optional failure, every call recorded. */
+export class FakePromoters implements PromoterClient {
+  readonly promoters = new Set<string>();
+  readonly calls: string[] = [];
+  failure: Error | null = null;
+
+  constructor(...promoterIds: string[]) {
+    for (const id of promoterIds) this.promoters.add(id);
+  }
+
+  isPromoter(userId: string): Promise<boolean> {
+    this.calls.push(userId);
+    return this.failure
+      ? Promise.reject(this.failure)
+      : Promise.resolve(this.promoters.has(userId));
   }
 }
 
