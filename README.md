@@ -16,6 +16,7 @@ Design and rationale: [docs/2026-11-28-codebase-organization-design.md](docs/202
 │  ├─ promoter-service/    own package.json, Dockerfile, tests
 │  └─ event-service/       own package.json, Dockerfile, tests
 ├─ mocks/                  fake Group 1, 3 and 5 APIs (placeholder, see its README)
+├─ load/                   k6 demo traffic (scripts/demo.sh traffic)
 ├─ docs/                   design doc and spec
 ├─ .github/                CI workflow, issue and PR templates
 ├─ docker-compose.yml      the whole subsystem: both services, two Postgres, broker, mocks, Prometheus/Tempo/Loki/Alloy/Grafana
@@ -45,6 +46,103 @@ The same command starts the observability stack (metrics, traces, logs in Grafan
 The `edge` service (http://localhost:8000, `EDGE_PORT`) is the one entry point for Group 4's Gateway: `/events` and `/me` go to the event service, `/promoters` to the promoter service. The local broker is a copy of Group 4's; its management UI is at http://localhost:15672 (`dcn_admin` / `local-dev-password`). To run against Group 4's real local platform, see [docs/integration/group4-local.md](docs/integration/group4-local.md).
 
 Dockerfiles are built with the repo root as context: `docker build -f services/<name>/Dockerfile .`.
+
+## Demo: checks in rubric order
+
+Copy and run from the repo root, top to bottom, on the local stack (`jq` makes the output easier to read).
+The explanations, and what to show in each tab, are in [docs/demo.md](docs/demo.md). Every
+`scripts/demo.sh` step creates the data it needs, so steps can be repeated.
+
+**0. Start ([details](docs/demo.md#before-the-demo))**
+
+```sh
+cp .env.example .env
+docker compose up -d --build --wait     # every service healthy: APIs, worker, databases, broker, mocks, observability
+scripts/demo.sh seed                    # events in DRAFT, DRAFT with a place, PUBLISHED, CANCELLED
+docker compose down && docker compose up -d --wait   # the seeded events are still there (named volumes)
+```
+
+**1. The scenario ([details](docs/demo.md#1-the-scenario))**
+
+```sh
+scripts/demo.sh flow    # registerPromoter -> createEvent -> requestPlaces -> bookPlace -> publish -> postpone
+```
+
+**2. Operations and OpenAPI ([details](docs/demo.md#2-three-operations-and-the-openapi-endpoints))**
+
+```sh
+eval "$(scripts/demo.sh token)"                    # EDGE, TOKEN, CLIENT_TOKEN, PROMOTER_ID, DRAFT_ID, EVENT_ID
+H="Authorization: Bearer $TOKEN"; J='content-type: application/json'
+curl -s "$EDGE/events/$EVENT_ID" | jq             # getEventDetails -> 200; any other operation: table in docs/demo.md
+curl -s localhost:3002/openapi.json | jq '.paths | keys'   # event service, same as openapi/event-service.yaml
+curl -s localhost:3001/openapi.json | jq '.paths | keys'   # promoter service, same as openapi/promoter-service.yaml
+npx @redocly/cli lint openapi/*.yaml               # valid
+```
+
+**3. Security ([details](docs/demo.md#3-security-401-then-403-then-200))**
+
+```sh
+scripts/demo.sh security   # roles client vs client,promoter; then 401 -> 403 forbidden-role -> 403 not-event-owner -> 200
+```
+
+**4. Async messaging ([details](docs/demo.md#4-an-event-and-the-consumer-reacting))**
+
+```sh
+scripts/demo.sh cancel-booking   # BookingCancelled consumed by the worker -> event CANCELLED -> EventCancelled published
+```
+
+RabbitMQ UI at http://localhost:15672 (`dcn_admin` / `local-dev-password`): the queue
+`g2.event-service.booking-cancelled` has one consumer, its `.dlq` is empty.
+
+**5. Resilience ([details](docs/demo.md#5-two-resilience-failures))**
+
+```sh
+scripts/demo.sh breaker    # 503, breaker opens, 503 without calling Places, after 10 s closes -> 200
+scripts/demo.sh timeout    # Places answers in 6 s, our client gives up at 3 s -> 503 in ~3 s
+scripts/demo.sh fallback   # Places down, the owner still reads the event -> 200 with the stored place copy
+```
+
+**6. Observability ([details](docs/demo.md#6-dashboard-traffic-and-the-trace))**
+
+```sh
+curl -s localhost:3002/metrics | grep -E '^http_(requests|errors)_total|^http_request_duration_seconds_count' | head   # event-api
+curl -s localhost:3001/metrics | grep -E '^http_(requests|errors)_total|^http_request_duration_seconds_count' | head   # promoter-api
+scripts/demo.sh traffic 120   # k6: steady traffic for 2 min, Places fails in the middle third; summary at the end
+```
+
+Grafana at http://localhost:3000, dashboard "Event service": rate, errors and p95 per route and per service.
+Run `scripts/demo.sh timeout`, then in _Errors and warnings_ click the 503's `TraceID`: the 3 s span is the
+call to Places.
+
+**7. CI, secrets, project management ([details](docs/demo.md#7-ci-the-secret-scan-issues-and-pull-requests))**
+
+- Green runs on `main`: [CI](https://github.com/FEUP-DevOps-26-27/Group-2/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess).
+  A run that failed the coverage gate: [run 48771889166](https://github.com/FEUP-DevOps-26-27/Group-2/actions/runs/48771889166).
+- Secret scan over the whole history (no findings):
+  `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v`
+- [Issues](https://github.com/FEUP-DevOps-26-27/Group-2/issues?q=is%3Aissue) (assignees) and
+  [pull requests](https://github.com/FEUP-DevOps-26-27/Group-2/pulls?q=is%3Apr).
+
+**8. Architecture ([details](docs/demo.md#8-architecture-walkthrough))**
+
+```sh
+scripts/demo.sh architecture   # services running, a command and a query, a sync call, data from Places
+```
+
+**9. Integrated system** (Group 4's Gateway, Users and broker, plus our subsystem, from one config)
+
+It uses the same host ports as the local stack, so stop that first:
+
+```sh
+docker compose down
+(cd deploy/integration && docker compose up -d --build --wait && bash smoke.sh)   # every line OK
+(cd deploy/integration && docker compose down -v)
+```
+
+The numbered scenario across groups is #39.
+
+Between rehearsals: `scripts/demo.sh fault ok` if a step was interrupted; `docker compose down -v` starts
+from empty databases.
 
 ## Run Group 2 on your machine (other groups)
 
@@ -85,6 +183,9 @@ Run from the root (each runs in every workspace that defines it) or per workspac
 | `npm run test:coverage` | Tests with coverage and the 50% thresholds |
 | `npm run format`        | Prettier write                             |
 | `npm run format:check`  | Prettier check                             |
+
+Demo helpers: `scripts/demo.sh <step>` (see [Demo](#demo-checks-in-rubric-order)); its `traffic` step runs the
+k6 script in `load/`.
 
 ## CI
 

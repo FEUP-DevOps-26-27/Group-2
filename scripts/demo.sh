@@ -12,7 +12,7 @@
 #   scripts/demo.sh timeout           Places slower than the 3 s client timeout: 503 after ~3 s
 #   scripts/demo.sh fallback          Places down: the owner still reads the event, with the stored place copy
 #   scripts/demo.sh fault ok|fail|slow [delayMs]   set the Places mock by hand
-#   scripts/demo.sh traffic [seconds] mixed traffic for the dashboard (200, 401, 403, 404, 503), default 60 s
+#   scripts/demo.sh traffic [seconds] k6 traffic for the dashboard (200, 401, 403, 404, 503), default 60 s
 #   eval "$(scripts/demo.sh token)"   tokens and event ids in the shell, to call any operation by hand
 #
 # Env: EDGE=http://localhost:8000  MOCKS=http://localhost:4000
@@ -255,28 +255,13 @@ cmd_timeout() {
   echo; echo "In Grafana: panel 'Slow requests (> 1 s)', open the trace: the call to Places is the 3 s span."
 }
 
+# The traffic is k6 (load/traffic.js, Compose service `k6`, profile `load`): the same mix as the dashboard
+# expects, Places failing in the middle third, and a summary with the checks, p95 and error rate at the end.
 cmd_traffic() {
-  local seconds="${1:-60}" end=$(( SECONDS + ${1:-60} )) i=0
-  auth; register_promoter; new_event
-  local client; client="$(token '["client"]')"
+  local seconds="${1:-60}"
   trap 'places_fault ok >/dev/null; rm -f "$BODY"' EXIT
-  echo "Sending traffic for $seconds s (Places fails during the middle third, so some 503s)..."
-  while [ "$SECONDS" -lt "$end" ]; do
-    local left=$(( end - SECONDS ))
-    if [ "$left" -lt $(( seconds * 2 / 3 )) ] && [ "$left" -gt $(( seconds / 3 )) ]; then
-      [ "${failing:-}" = 1 ] || { places_fault fail; failing=1; }
-    elif [ "${failing:-}" = 1 ]; then
-      places_fault ok; failing=0
-    fi
-    curl -s -o /dev/null "${AUTH[@]}" "$EDGE/events/$EVENT_ID/places"                  # 200 (503 while failing)
-    curl -s -o /dev/null "$EDGE/events/$EVENT_ID/places"                               # 401
-    curl -s -o /dev/null -H "Authorization: Bearer $client" "$EDGE/events/$EVENT_ID/places" # 403
-    curl -s -o /dev/null "${AUTH[@]}" "$EDGE/events/00000000-0000-4000-8000-000000000000/places" # 404
-    curl -s -o /dev/null "${AUTH[@]}" "$EDGE/promoters/$PROMOTER"                      # promoter-api 200
-    curl -s -o /dev/null "${AUTH[@]}" "$EDGE/promoters/$OTHER_PROMOTER"                # promoter-api 404
-    i=$(( i + 6 )); sleep 0.5
-  done
-  echo "Sent $i requests."
+  echo "Sending traffic for $seconds s with k6 (Places fails during the middle third, so some 503s)..."
+  DURATION="$seconds" docker compose --profile load run --rm k6
 }
 
 case "${1:-}" in

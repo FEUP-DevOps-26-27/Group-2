@@ -135,8 +135,9 @@ The Places mock can also be set by hand: `scripts/demo.sh fault fail`, `scripts/
 
 ## 6. Dashboard traffic and the trace
 
-With `scripts/demo.sh traffic` running (it sends 200, 401, 403, 404 and, while Places fails in the middle
-third of the run, 503):
+With `scripts/demo.sh traffic` running (k6, `load/traffic.js`: about 14 requests a second of 200, 401, 403,
+404 and, while Places fails in the middle third of the run, 503). At the end k6 prints a summary: one check
+per expected status, `http_req_failed` (only the 503s of the fault phase), `places_unavailable` and the p95.
 
 1. Grafana, dashboard "Event service", row HTTP: _Request rate by route_, _p95 latency by route_ and
    _Error rate (4xx, 5xx)_ move. Row Per-service compares the event and promoter services.
