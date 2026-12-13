@@ -13,6 +13,7 @@ import { eventsRoutes } from '../adapters/http/routes/events.routes.js';
 import type { BoundRoute } from '../adapters/http/route.js';
 import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookPlace } from '../application/commands/book-place.js';
+import { CancelEvent } from '../application/commands/cancel-event.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
@@ -84,7 +85,8 @@ const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logge
 //      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
 const requestPlaces = new RequestPlaces(events, places);
 const bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow);
-const routes: BoundRoute[] = [...eventsRoutes({ requestPlaces, bookPlace })];
+const cancelEvent = new CancelEvent(unitOfWork, integrationEvents);
+const routes: BoundRoute[] = [...eventsRoutes({ requestPlaces, bookPlace, cancelEvent })];
 void promoters;
 void tickets;
 void reviews;
