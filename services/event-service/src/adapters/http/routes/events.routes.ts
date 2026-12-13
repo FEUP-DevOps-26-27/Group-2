@@ -8,6 +8,7 @@ import type { PostponeEvent } from '../../../application/commands/postpone-event
 import type { UpdateEvent } from '../../../application/commands/update-event.js';
 import type { FindEvents } from '../../../application/queries/find-events.js';
 import type { GetEventDetails } from '../../../application/queries/get-event-details.js';
+import type { GetEventRating } from '../../../application/queries/get-event-rating.js';
 import type { GetReviewEligibility } from '../../../application/queries/get-review-eligibility.js';
 import type { ListMyEvents } from '../../../application/queries/list-my-events.js';
 import type { RequestPlaces } from '../../../application/queries/request-places.js';
@@ -15,7 +16,7 @@ import type { EventCategoryValue } from '../../../domain/event-details.js';
 import { CancellationReason, EVENT_STATUSES } from '../../../domain/event-lifecycle.js';
 import { identity } from '../auth.js';
 import { bind, defineRoute, jsonResponse, problemResponse, type BoundRoute } from '../route.js';
-import { queryInteger } from '../validate.js';
+import { queryBoolean, queryInteger } from '../validate.js';
 
 const eventParams = z.object({ eventId: z.uuid() });
 
@@ -164,6 +165,48 @@ const eventCategorySchema = z.enum([
   'CONFERENCE',
   'OTHER',
 ] as const satisfies readonly EventCategoryValue[]);
+
+const reviewSummarySchema = z.object({
+  reviewId: z.string(),
+  rating: z.number(),
+  comment: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+const eventRatingSchema = z.union([
+  z.object({
+    averageRating: z.number().nullable(),
+    reviewCount: z.int().nonnegative(),
+    reviews: z.array(reviewSummarySchema).optional(),
+  }),
+  z.object({}),
+]);
+
+export const getEventRatingRoute = defineRoute({
+  operationId: 'getEventRating',
+  method: 'get',
+  path: '/events/:eventId/rating',
+  summary: 'Rating and optional reviews of a COMPLETED event',
+  description:
+    'Reads the event rating (and reviews when includeReviews=true) from Reviews (Group 1). Returns {} without calling Reviews when the event is not COMPLETED.',
+  tags: ['Events'],
+  auth: 'user',
+  callsOtherServices: true,
+  request: {
+    params: eventParams,
+    query: z.object({ includeReviews: queryBoolean.default(false) }),
+  },
+  responses: {
+    200: jsonResponse(
+      eventRatingSchema,
+      'The rating summary (and optional reviews), or {} when the event is not COMPLETED.',
+    ),
+    400: problemResponse('Invalid event id or query.'),
+    401: problemResponse('Missing or invalid bearer token.'),
+    404: problemResponse('The event does not exist or is not visible to the caller.'),
+    503: problemResponse('Reviews is unavailable.'),
+  },
+});
 
 export const findEventsRoute = defineRoute({
   operationId: 'findEvents',
@@ -421,6 +464,7 @@ export const eventsRouteDefinitions = [
   getEventDetailsRoute,
   listMyEventsRoute,
   findEventsRoute,
+  getEventRatingRoute,
   createEventRoute,
   requestPlacesRoute,
   bookPlaceRoute,
@@ -434,6 +478,7 @@ export const eventsRouteDefinitions = [
 export interface EventsUseCases {
   getReviewEligibility: GetReviewEligibility;
   findEvents: FindEvents;
+  getEventRating: GetEventRating;
   getEventDetails: GetEventDetails;
   listMyEvents: ListMyEvents;
   createEvent: CreateEvent;
@@ -474,6 +519,10 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
           { page: query.page, limit: query.limit },
         ),
       );
+    }),
+    bind(getEventRatingRoute, async ({ params, query }, res) => {
+      const { userId } = identity(res);
+      res.json(await useCases.getEventRating.execute(params.eventId, userId, query.includeReviews));
     }),
     bind(getEventDetailsRoute, async ({ params }, res) => {
       res.json(await useCases.getEventDetails.execute(params.eventId, identity(res).userId));

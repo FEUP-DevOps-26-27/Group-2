@@ -3,6 +3,7 @@ import type {
   ApplicationLogger,
   BookingOrder,
   CurrentBooking,
+  EventRating,
   EventRepository,
   EventSearchFilters,
   OutboxMessage,
@@ -10,6 +11,7 @@ import type {
   PageResult,
   PlacesClient,
   PromoterClient,
+  ReviewsClient,
   TicketsClient,
   TransactionContext,
   UnitOfWork,
@@ -190,6 +192,24 @@ export class FakeTickets implements TicketsClient {
     return this.failure
       ? Promise.reject(this.failure)
       : Promise.resolve(this.taken.get(eventId) ?? 0);
+  }
+}
+
+/** In-memory Reviews (Group 1): programmable rating response and call recording. */
+export class FakeReviews implements ReviewsClient {
+  readonly calls: Array<{ eventId: string; includeReviews: boolean }> = [];
+  rating: EventRating = {
+    averageRating: 4.5,
+    reviewCount: 2,
+    reviews: [{ reviewId: 'r1', rating: 5, comment: 'Great', createdAt: '2027-01-12T10:00:00Z' }],
+  };
+  failure: Error | null = null;
+
+  getEventRating(eventId: string, includeReviews: boolean): Promise<EventRating> {
+    this.calls.push({ eventId, includeReviews });
+    if (this.failure) return Promise.reject(this.failure);
+    const { reviews, ...summary } = this.rating;
+    return Promise.resolve(includeReviews ? { ...summary, reviews } : summary);
   }
 }
 

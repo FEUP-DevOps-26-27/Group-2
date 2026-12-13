@@ -15,6 +15,7 @@ import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/app
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { PlaceCopyRefresh } from '../../../src/application/place-copy-refresh.js';
 import { FindEvents } from '../../../src/application/queries/find-events.js';
+import { GetEventRating } from '../../../src/application/queries/get-event-rating.js';
 import { GetEventDetails } from '../../../src/application/queries/get-event-details.js';
 import { ListMyEvents } from '../../../src/application/queries/list-my-events.js';
 import { GetReviewEligibility } from '../../../src/application/queries/get-review-eligibility.js';
@@ -25,6 +26,7 @@ import { aDraft, anEvent } from '../../support/events.js';
 import {
   FakePlaces,
   FakePromoters,
+  FakeReviews,
   FakeTickets,
   InMemoryEvents,
   SilentLogger,
@@ -37,12 +39,14 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (findEvents, getReviewEligibility, getEventDetails, listMyEvents, createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent, updateEvent)', () => {
+describe('events routes (getEventRating, findEvents, getReviewEligibility, getEventDetails, listMyEvents, createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent, updateEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
+  const ratedEvent = anEvent({ status: 'COMPLETED' });
   const stored = anEvent({ placeId: VENUE_ID, placeName: 'Stored', city: 'Stored City' });
   const completedAtVenue = anEvent({ status: 'COMPLETED', placeId: VENUE_ID });
   let places: FakePlaces;
+  let reviews: FakeReviews;
   let promoters: FakePromoters;
   let tickets: FakeTickets;
   let store: InMemoryEvents;
@@ -51,13 +55,14 @@ describe('events routes (findEvents, getReviewEligibility, getEventDetails, list
 
   beforeEach(() => {
     places = new FakePlaces();
+    reviews = new FakeReviews();
     places.venues.set(
       VENUE_ID,
       Venue.of({ placeId: VENUE_ID, name: 'Coliseu', city: 'Porto', capacity: 500 }),
     );
     promoters = new FakePromoters('promoter-1');
     tickets = new FakeTickets();
-    store = new InMemoryEvents(draft, published, completedAtVenue, stored);
+    store = new InMemoryEvents(draft, published, completedAtVenue, stored, ratedEvent);
     const refresh = new PlaceCopyRefresh(
       places,
       store.unitOfWork(),
@@ -68,6 +73,7 @@ describe('events routes (findEvents, getReviewEligibility, getEventDetails, list
     const routes = eventsRoutes({
       getReviewEligibility: new GetReviewEligibility(store),
       findEvents: new FindEvents(store),
+      getEventRating: new GetEventRating(store, reviews),
       getEventDetails: new GetEventDetails(store, refresh),
       listMyEvents: new ListMyEvents(store, refresh),
       createEvent: new CreateEvent(promoters, store.unitOfWork()),
@@ -416,7 +422,7 @@ describe('events routes (findEvents, getReviewEligibility, getEventDetails, list
 
       const all = await request(app).get('/me/events').set(OWNER);
       expect(all.status).toBe(200);
-      expect(all.body.total).toBe(4);
+      expect(all.body.total).toBe(5);
 
       const drafts = await request(app).get('/me/events?status=DRAFT&page=1&limit=10').set(OWNER);
       expect(drafts.status).toBe(200);
@@ -856,6 +862,67 @@ describe('events routes (findEvents, getReviewEligibility, getEventDetails, list
       places.failure = new DependencyUnavailableError('places');
       expect((await put(published.eventId, body({ maxTickets: 40 }))).status).toBe(503);
       expect(store.outbox).toEqual([]);
+    });
+  });
+
+  describe('GET /events/:eventId/rating', () => {
+    it('200 with summary by default, and includes reviews when includeReviews=true', async () => {
+      const summary = await request(app).get(`/events/${ratedEvent.eventId}/rating`).set(CLIENT);
+      expect(summary.status).toBe(200);
+      expect(summary.body).toEqual({ averageRating: 4.5, reviewCount: 2 });
+
+      const detailed = await request(app)
+        .get(`/events/${ratedEvent.eventId}/rating?includeReviews=true`)
+        .set(CLIENT);
+      expect(detailed.status).toBe(200);
+      expect(detailed.body).toEqual({
+        averageRating: 4.5,
+        reviewCount: 2,
+        reviews: [
+          { reviewId: 'r1', rating: 5, comment: 'Great', createdAt: '2027-01-12T10:00:00Z' },
+        ],
+      });
+    });
+
+    it('200 with {} without calling Reviews when the event is not COMPLETED', async () => {
+      const res = await request(app)
+        .get(`/events/${published.eventId}/rating?includeReviews=true`)
+        .set(CLIENT);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({});
+      expect(reviews.calls).toHaveLength(0);
+    });
+
+    it('400 for an invalid eventId or includeReviews query', async () => {
+      expect((await request(app).get('/events/nope/rating').set(CLIENT)).status).toBe(400);
+      expect(
+        (
+          await request(app)
+            .get(`/events/${ratedEvent.eventId}/rating?includeReviews=yes`)
+            .set(CLIENT)
+        ).status,
+      ).toBe(400);
+    });
+
+    it('401 without a token', async () => {
+      expect((await request(app).get(`/events/${ratedEvent.eventId}/rating`)).status).toBe(401);
+    });
+
+    it('404 for an unknown event or a DRAFT requested by a non-owner', async () => {
+      expect((await request(app).get(`/events/${randomUUID()}/rating`).set(CLIENT)).status).toBe(
+        404,
+      );
+      const other = await asUser('someone-else', ['client']);
+      expect((await request(app).get(`/events/${draft.eventId}/rating`).set(other)).status).toBe(
+        404,
+      );
+    });
+
+    it('503 when Reviews is unavailable', async () => {
+      reviews.failure = new DependencyUnavailableError('reviews');
+      expect(
+        (await request(app).get(`/events/${ratedEvent.eventId}/rating`).set(CLIENT)).status,
+      ).toBe(503);
     });
   });
 });

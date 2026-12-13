@@ -2,7 +2,12 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { input, queryInteger, validate } from '../../../src/adapters/http/validate.js';
+import {
+  input,
+  queryBoolean,
+  queryInteger,
+  validate,
+} from '../../../src/adapters/http/validate.js';
 import { appWith, rawRoute } from '../../support/raw-routes.js';
 
 const app = appWith(
@@ -21,7 +26,12 @@ const app = appWith(
   rawRoute(
     'get',
     '/things',
-    validate({ query: z.object({ page: queryInteger.pipe(z.number().min(1)).default(1) }) }),
+    validate({
+      query: z.object({
+        page: queryInteger.pipe(z.number().min(1)).default(1),
+        include: queryBoolean.default(false),
+      }),
+    }),
     (_req, res) => {
       res.json(input(res).query);
     },
@@ -69,10 +79,23 @@ describe('validate', () => {
   );
 
   it('accepts a plain decimal query integer', async () => {
-    expect((await request(app).get('/things?page=12')).body).toEqual({ page: 12 });
+    expect((await request(app).get('/things?page=12')).body).toEqual({ page: 12, include: false });
   });
 
   it('applies query defaults', async () => {
-    expect((await request(app).get('/things')).body).toEqual({ page: 1 });
+    expect((await request(app).get('/things')).body).toEqual({ page: 1, include: false });
+  });
+
+  it('accepts strict query booleans and rejects anything else', async () => {
+    expect((await request(app).get('/things?include=true')).body).toEqual({
+      page: 1,
+      include: true,
+    });
+    expect((await request(app).get('/things?include=false')).body).toEqual({
+      page: 1,
+      include: false,
+    });
+    expect((await request(app).get('/things?include=1')).status).toBe(400);
+    expect((await request(app).get('/things?include=yes')).status).toBe(400);
   });
 });

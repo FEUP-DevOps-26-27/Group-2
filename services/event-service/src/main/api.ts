@@ -24,6 +24,7 @@ import { IntegrationEventMapper } from '../application/integration-events.js';
 import { FindEvents } from '../application/queries/find-events.js';
 import { GetEventDetails } from '../application/queries/get-event-details.js';
 import { ListMyEvents } from '../application/queries/list-my-events.js';
+import { GetEventRating } from '../application/queries/get-event-rating.js';
 import { GetReviewEligibility } from '../application/queries/get-review-eligibility.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
 import { PlaceCopyRefresh } from '../application/place-copy-refresh.js';
@@ -93,6 +94,7 @@ const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logge
 //      bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
 //      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
 const findEvents = new FindEvents(events);
+const getEventRating = new GetEventRating(events, reviews);
 const getEventDetails = new GetEventDetails(events, placeCopyRefresh);
 const listMyEvents = new ListMyEvents(events, placeCopyRefresh);
 const createEvent = new CreateEvent(promoters, unitOfWork);
@@ -115,6 +117,7 @@ const routes: BoundRoute[] = [
   ...eventsRoutes({
     getReviewEligibility,
     findEvents,
+    getEventRating,
     getEventDetails,
     listMyEvents,
     createEvent,
@@ -127,7 +130,6 @@ const routes: BoundRoute[] = [
     updateEvent,
   }),
 ];
-void reviews;
 
 const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER, jwksUrl: config.JWT_JWKS_URL });
 

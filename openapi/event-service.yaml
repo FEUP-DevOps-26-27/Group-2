@@ -894,6 +894,124 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /events/{eventId}/rating:
+    get:
+      operationId: getEventRating
+      summary: Rating and optional reviews of a COMPLETED event
+      description: Reads the event rating (and reviews when includeReviews=true) from Reviews (Group 1). Returns {} without calling Reviews when the event is not COMPLETED.
+      tags:
+        - Events
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: eventId
+          schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+          required: true
+        - in: query
+          name: includeReviews
+          schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The rating summary (and optional reviews), or {} when the event is not COMPLETED.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      averageRating:
+                        type:
+                          - number
+                          - "null"
+                      reviewCount:
+                        type: integer
+                        minimum: 0
+                        maximum: 9007199254740991
+                      reviews:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            reviewId:
+                              type: string
+                            rating:
+                              type: number
+                            comment:
+                              type:
+                                - string
+                                - "null"
+                            createdAt:
+                              type: string
+                          required:
+                            - reviewId
+                            - rating
+                            - comment
+                            - createdAt
+                          additionalProperties: false
+                    required:
+                      - averageRating
+                      - reviewCount
+                    additionalProperties: false
+                  - type: object
+                    properties: {}
+                    additionalProperties: false
+        "400":
+          description: Invalid event id or query.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Missing or invalid bearer token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: The event does not exist or is not visible to the caller.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Unexpected error.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: Reviews is unavailable.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /events/{eventId}/places:
     get:
       operationId: requestPlaces

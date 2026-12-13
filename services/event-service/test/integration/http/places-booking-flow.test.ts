@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { createMockApp } from '@group2/mocks';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HttpReviewsClient } from '../../../src/adapters/clients/reviews-client.js';
 import { HttpPlacesClient } from '../../../src/adapters/clients/places-client.js';
 import { ResilientHttpClient } from '../../../src/adapters/clients/http-client.js';
 import { PrismaEventRepository } from '../../../src/adapters/db/prisma-event-repository.js';
@@ -21,6 +22,7 @@ import { IntegrationEventMapper } from '../../../src/application/integration-eve
 import type { TransactionContext, UnitOfWork } from '../../../src/application/ports.js';
 import { PlaceCopyRefresh } from '../../../src/application/place-copy-refresh.js';
 import { FindEvents } from '../../../src/application/queries/find-events.js';
+import { GetEventRating } from '../../../src/application/queries/get-event-rating.js';
 import { GetEventDetails } from '../../../src/application/queries/get-event-details.js';
 import { ListMyEvents } from '../../../src/application/queries/list-my-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
@@ -92,6 +94,14 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
       },
     });
     const places = new HttpPlacesClient(http);
+    const reviews = new HttpReviewsClient(
+      new ResilientHttpClient({
+        dependency: 'reviews',
+        baseUrl: `${origin}/reviews`,
+        timeoutMs: 300,
+        logger,
+      }),
+    );
     const refresh = new PlaceCopyRefresh(
       places,
       new PrismaUnitOfWork(prisma),
@@ -108,6 +118,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
       verifier: testVerifier,
       routes: eventsRoutes({
         findEvents: new FindEvents(repository),
+        getEventRating: new GetEventRating(repository, reviews),
         getEventDetails: new GetEventDetails(repository, refresh),
         listMyEvents: new ListMyEvents(repository, refresh),
         requestPlaces: new RequestPlaces(repository, places),
