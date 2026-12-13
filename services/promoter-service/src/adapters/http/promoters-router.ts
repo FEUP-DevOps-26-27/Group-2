@@ -6,7 +6,7 @@ import type { UpdatePromoterProfile } from '../../application/commands/update-pr
 import type { GetPromoterProfile } from '../../application/queries/get-promoter-profile.js';
 import type { GetTaxId } from '../../application/queries/get-tax-id.js';
 
-import { identity, requireUser } from './auth.js';
+import { identity, requireCaller, requireUser } from './auth.js';
 import { input, validate } from './validate.js';
 
 export interface PromotersRouterDeps {
@@ -67,9 +67,10 @@ export function createPromotersRouter(deps: PromotersRouterDeps): Router {
     }
   });
 
+  // Any user, or a calling service on the internal listener (the event service's createEvent check).
   router.get(
     '/:promoterId',
-    requireUser,
+    requireCaller,
     validate({ params: promoterIdParamsSchema }),
     async (_req, res, next) => {
       try {

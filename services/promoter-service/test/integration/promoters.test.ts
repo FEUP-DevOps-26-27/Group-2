@@ -322,13 +322,29 @@ describe('GET /promoters/:promoterId', () => {
     });
   });
 
-  it('returns 401 problem+json when X-User-Id header is missing', async () => {
+  it('returns 401 problem+json without a token on the public listener, even with X-Service-Name', async () => {
     const app = buildTestApp();
 
-    const res = await request(app).get('/promoters/user-123');
+    const res = await request(app).get('/promoters/user-123').set('X-Service-Name', 'events');
 
     expect(res.status).toBe(401);
     expect(res.headers['content-type']).toContain('application/problem+json');
+  });
+
+  it('internal listener: a calling service gets 200 for a promoter and 404 otherwise (createEvent check)', async () => {
+    const app = buildTestApp('internal');
+    await request(app)
+      .post('/promoters')
+      .set('Authorization', `Bearer ${await issuer.sign({ sub: 'user-123' })}`)
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' })
+      .expect(201);
+
+    const found = await request(app).get('/promoters/user-123').set('X-Service-Name', 'events');
+    expect(found.status).toBe(200);
+    expect(found.body).toEqual({ contactEmail: 'promoter@example.com' });
+
+    const missing = await request(app).get('/promoters/other').set('X-Service-Name', 'events');
+    expect(missing.status).toBe(404);
   });
 });
 

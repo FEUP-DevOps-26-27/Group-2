@@ -348,6 +348,7 @@ paths:
         - Promoters
       security:
         - bearerAuth: []
+        - serviceName: []
       parameters:
         - in: path
           name: promoterId

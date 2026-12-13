@@ -443,7 +443,9 @@ Operation & Rule \\
 \midrule
 \code{findEvents} & public \\
 \code{getEventDetails} & public; a DRAFT only for its owner \\
-\code{getEventRating}, \code{registerPromoter}, \code{getPromoterProfile} & any authenticated user \\
+\code{getEventRating}, \code{registerPromoter} & any authenticated user \\
+\code{getPromoterProfile} & any authenticated user, or service \code{events} (internal listener, the
+\code{createEvent} check) \\
 \code{createEvent}, \code{listMyEvents}, \code{updatePromoterProfile} & role \code{promoter} \\
 \code{requestPlaces}, \code{bookPlace}, \code{updateEvent}, \code{deleteEvent}, \code{publishEvent},
 \code{postponeEvent}, \code{cancelEvent} & role \code{promoter} and owner of the event \\

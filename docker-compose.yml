@@ -84,7 +84,7 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
       JWT_JWKS_URL: ${JWT_JWKS_URL:-}
       BROKER_URL: ${BROKER_URL:-amqp://g2-events:local-g2-events-password@broker:5672}
-      PROMOTER_SERVICE_URL: ${PROMOTER_SERVICE_URL:-http://promoter-api:3001}
+      PROMOTER_SERVICE_URL: ${PROMOTER_SERVICE_URL:-http://promoter-api:3004}
       PLACES_API_URL: ${PLACES_API_URL:-http://mocks:4000/places}
       TICKETS_API_URL: ${TICKETS_API_URL:-http://mocks:4000/tickets}
       REVIEWS_API_URL: ${REVIEWS_API_URL:-http://mocks:4000/reviews}
