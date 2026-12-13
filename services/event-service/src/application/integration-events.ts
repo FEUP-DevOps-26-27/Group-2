@@ -5,6 +5,7 @@ import {
   eventPlaceChangedMessageSchema,
   eventPostponedMessageSchema,
   eventPublishedMessageSchema,
+  eventUpdatedMessageSchema,
 } from '@group2/contracts';
 import type { EventDomainEvent } from '../domain/domain-events.js';
 import type { OutboxMessage } from './ports.js';
@@ -86,6 +87,11 @@ export class IntegrationEventMapper {
             city: e.city,
             maxTickets: e.maxTickets,
           },
+        });
+      case 'EventUpdated':
+        return eventUpdatedMessageSchema.parse({
+          ...header,
+          payload: { eventId: e.eventId, title: e.title, maxTickets: e.maxTickets },
         });
       case 'EventCancelled':
         return eventCancelledMessageSchema.parse({

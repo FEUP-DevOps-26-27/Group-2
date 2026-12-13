@@ -7,6 +7,7 @@ import type {
   OutboxMessage,
   PlacesClient,
   PromoterClient,
+  TicketsClient,
   TransactionContext,
   UnitOfWork,
   VenueOffer,
@@ -138,6 +139,20 @@ export class FakePromoters implements PromoterClient {
     return this.failure
       ? Promise.reject(this.failure)
       : Promise.resolve(this.promoters.has(userId));
+  }
+}
+
+/** In-memory Tickets (Group 3): tickets taken per event (0 by default), an optional failure. */
+export class FakeTickets implements TicketsClient {
+  readonly taken = new Map<string, number>();
+  readonly calls: string[] = [];
+  failure: Error | null = null;
+
+  ticketsTaken(eventId: string): Promise<number> {
+    this.calls.push(eventId);
+    return this.failure
+      ? Promise.reject(this.failure)
+      : Promise.resolve(this.taken.get(eventId) ?? 0);
   }
 }
 

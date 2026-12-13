@@ -79,6 +79,22 @@ export class EventPlaceChanged extends DomainEvent {
   }
 }
 
+/**
+ * A PUBLISHED event changed its title or maxTickets without a change of place (agreed with
+ * Group 3). Both values are always the current ones, not only the field that changed.
+ */
+export class EventUpdated extends DomainEvent {
+  readonly type = 'EventUpdated';
+  readonly title: string;
+  readonly maxTickets: number;
+
+  constructor(p: Omit<EventUpdated, 'type'>) {
+    super(p.eventId);
+    this.title = p.title;
+    this.maxTickets = p.maxTickets;
+  }
+}
+
 export class EventCancelled extends DomainEvent {
   readonly type = 'EventCancelled';
   readonly reason: string;
@@ -105,4 +121,9 @@ export class EventCompleted extends DomainEvent {
 
 /** Closed union, so the use case can `switch (e.type)` exhaustively when mapping to messages. */
 export type EventDomainEvent =
-  EventPublished | EventPostponed | EventPlaceChanged | EventCancelled | EventCompleted;
+  | EventPublished
+  | EventPostponed
+  | EventPlaceChanged
+  | EventUpdated
+  | EventCancelled
+  | EventCompleted;
