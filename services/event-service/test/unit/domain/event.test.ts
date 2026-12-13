@@ -205,6 +205,13 @@ describe('publish (publishEvent)', () => {
   it('only publishes a DRAFT', () => {
     expect(() => published().publish(VENUE, NOW)).toThrow(InvalidEventStateError);
   });
+
+  it('checkPublish checks the same preconditions without a venue', () => {
+    expect(() => booked().checkPublish(NOW)).not.toThrow();
+    expect(() => draft().checkPublish(NOW)).toThrow(NoPlaceBookedError);
+    expect(() => booked().checkPublish(START)).toThrow(EventAlreadyStartedError);
+    expect(() => published().checkPublish(NOW)).toThrow(InvalidEventStateError);
+  });
 });
 
 describe('changeDetails (updateEvent)', () => {

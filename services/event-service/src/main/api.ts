@@ -16,6 +16,7 @@ import { BookPlace } from '../application/commands/book-place.js';
 import { CreateEvent } from '../application/commands/create-event.js';
 import { CancelEvent } from '../application/commands/cancel-event.js';
 import { DeleteEvent } from '../application/commands/delete-event.js';
+import { PublishEvent } from '../application/commands/publish-event.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
@@ -90,8 +91,16 @@ const requestPlaces = new RequestPlaces(events, places);
 const bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow);
 const cancelEvent = new CancelEvent(unitOfWork, integrationEvents);
 const deleteEvent = new DeleteEvent(events, unitOfWork, places);
+const publishEvent = new PublishEvent(events, unitOfWork, integrationEvents, places);
 const routes: BoundRoute[] = [
-  ...eventsRoutes({ createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent }),
+  ...eventsRoutes({
+    createEvent,
+    requestPlaces,
+    bookPlace,
+    cancelEvent,
+    deleteEvent,
+    publishEvent,
+  }),
 ];
 void tickets;
 void reviews;
