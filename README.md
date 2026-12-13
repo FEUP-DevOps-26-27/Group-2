@@ -49,7 +49,9 @@ Dockerfiles are built with the repo root as context: `docker build -f services/<
 
 ## Demo: checks in rubric order
 
-Copy and run from the repo root, top to bottom, on the local stack (`jq` makes the output easier to read).
+Copy and run from the repo root, top to bottom, on the local stack. The `| jq` lines need `jq`. Host ports
+are the `.env.example` defaults; if one is taken, set it in `.env` (e.g. `EDGE_PORT=8800`) and export
+`EDGE=http://localhost:8800` for `scripts/demo.sh`.
 The explanations, and what to show in each tab, are in [docs/demo.md](docs/demo.md). Every
 `scripts/demo.sh` step creates the data it needs, so steps can be repeated.
 
@@ -119,7 +121,8 @@ call to Places.
 - Green runs on `main`: [CI](https://github.com/FEUP-DevOps-26-27/Group-2/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess).
   A run that failed the coverage gate: [run 48771889166](https://github.com/FEUP-DevOps-26-27/Group-2/actions/runs/48771889166).
 - Secret scan over the whole history (no findings):
-  `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v`
+  `docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v` (Git Bash on
+  Windows: prefix `MSYS_NO_PATHCONV=1` and use `$(pwd -W)`).
 - [Issues](https://github.com/FEUP-DevOps-26-27/Group-2/issues?q=is%3Aissue) (assignees) and
   [pull requests](https://github.com/FEUP-DevOps-26-27/Group-2/pulls?q=is%3Apr).
 
@@ -131,7 +134,8 @@ scripts/demo.sh architecture   # services running, a command and a query, a sync
 
 **9. Integrated system** (Group 4's Gateway, Users and broker, plus our subsystem, from one config)
 
-It uses the same host ports as the local stack, so stop that first:
+It uses the same host ports as the local stack, so stop that first. Group 4's part publishes fixed ports
+(8080, 5672, 15672, 9090; blocker B7), which must be free; ours is `G2_EDGE_PORT` (8000).
 
 ```sh
 docker compose down

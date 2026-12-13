@@ -31,6 +31,11 @@ BODY="$(mktemp)"
 trap 'rm -f "$BODY"' EXIT
 
 die() { echo "error: $*" >&2; exit 1; }
+# A random v4 UUID; portable (Git Bash on Windows has no /proc/sys/kernel/random/uuid).
+uuid() {
+  local h; h="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+  echo "${h:0:8}-${h:8:4}-4${h:13:3}-8${h:17:3}-${h:20:12}"
+}
 pretty() { if command -v jq >/dev/null 2>&1; then jq . 2>/dev/null || cat; else cat; fi; }
 
 # req <curl args...>: sets STATUS and leaves the body in $BODY.
@@ -181,7 +186,7 @@ cmd_architecture() {
   docker compose ps --format 'table {{.Service}}\t{{.Status}}'
   auth; register_promoter
   # A command and a query, each tagged with a request id that the event service forwards to the promoter service.
-  local rid; rid="$(cat /proc/sys/kernel/random/uuid)"
+  local rid; rid="$(uuid)"
   local day; day="$(date -u -d "+$(( 400 + RANDOM % 3000 )) days" +%F)"
   call "command createEvent: POST /events (X-Request-Id $rid)" -X POST "${AUTH[@]}" "${JSON[@]}" \
     -H "X-Request-Id: $rid" \

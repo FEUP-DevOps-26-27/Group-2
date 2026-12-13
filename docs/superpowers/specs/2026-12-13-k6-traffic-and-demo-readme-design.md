@@ -74,8 +74,8 @@ A new section **"Demo: checks in rubric order"** in the root `README.md`, after 
 - [x] T2. `load/traffic.js` (setup, two scenarios, checks, thresholds, teardown).
 - [x] T3. `k6` service in `docker-compose.yml` under profile `load`; pin the image.
 - [x] T4. `scripts/demo.sh traffic` calls k6; update its usage comment; the old loop is removed.
-- [ ] T5. Run it against the local stack. The summary shows every check passing except the 503s during the fault phase. The dashboard shows the traffic, the 503 band and the breaker.
-- [ ] T6. README section (§3), with each command run once on the local stack.
+- [x] T5. Run it against the local stack. The summary shows every check passing except the 503s during the fault phase. The dashboard shows the traffic, the 503 band and the breaker.
+- [x] T6. README section (§3), with each command run once on the local stack.
 - [x] T7. `docs/demo.md` §6 and `observability/README.md` say the traffic is k6; the README "Scripts" table mentions `load/`.
 - [ ] T8. PR, CI green, merge (merge commit); close #67 only if its "someone else runs it" box is ticked, else leave that box to the team.
 
