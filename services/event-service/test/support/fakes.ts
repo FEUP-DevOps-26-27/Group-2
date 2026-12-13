@@ -5,6 +5,8 @@ import type {
   CurrentBooking,
   EventRepository,
   OutboxMessage,
+  Page,
+  PageResult,
   PlacesClient,
   PromoterClient,
   TicketsClient,
@@ -13,6 +15,7 @@ import type {
   VenueOffer,
   VenueSearch,
 } from '../../src/application/ports.js';
+import type { EventStatus } from '../../src/domain/event-lifecycle.js';
 import { Event } from '../../src/domain/event.js';
 import type { Venue } from '../../src/domain/place.js';
 
@@ -88,8 +91,21 @@ export class InMemoryEvents implements EventRepository {
   search(): never {
     throw new Error('not used');
   }
-  listByPromoter(): never {
-    throw new Error('not used');
+  listByPromoter(
+    promoterId: string,
+    status: EventStatus | undefined,
+    page: Page,
+  ): Promise<PageResult<Event>> {
+    const all = [...this.rows.values()]
+      .filter((r) => r.promoterId === promoterId && (status === undefined || r.status === status))
+      .sort((a, b) => a.startDateTime.getTime() - b.startDateTime.getTime());
+    const start = (page.page - 1) * page.limit;
+    return Promise.resolve({
+      items: all.slice(start, start + page.limit).map((r) => Event.fromSnapshot(r)),
+      total: all.length,
+      page: page.page,
+      limit: page.limit,
+    });
   }
   findByReservationId(): never {
     throw new Error('not used');

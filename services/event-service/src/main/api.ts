@@ -21,6 +21,8 @@ import { PostponeEvent } from '../application/commands/postpone-event.js';
 import { UpdateEvent } from '../application/commands/update-event.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
+import { GetEventDetails } from '../application/queries/get-event-details.js';
+import { ListMyEvents } from '../application/queries/list-my-events.js';
 import { GetReviewEligibility } from '../application/queries/get-review-eligibility.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
 import { PlaceCopyRefresh } from '../application/place-copy-refresh.js';
@@ -89,6 +91,8 @@ const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logge
 // with createEvent = new CreateEvent(unitOfWork, integrationEvents),
 //      bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
 //      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
+const getEventDetails = new GetEventDetails(events, placeCopyRefresh);
+const listMyEvents = new ListMyEvents(events, placeCopyRefresh);
 const createEvent = new CreateEvent(promoters, unitOfWork);
 const requestPlaces = new RequestPlaces(events, places);
 const getReviewEligibility = new GetReviewEligibility(events);
@@ -108,6 +112,8 @@ const updateEvent = new UpdateEvent(
 const routes: BoundRoute[] = [
   ...eventsRoutes({
     getReviewEligibility,
+    getEventDetails,
+    listMyEvents,
     createEvent,
     requestPlaces,
     bookPlace,
@@ -119,7 +125,6 @@ const routes: BoundRoute[] = [
   }),
 ];
 void reviews;
-void placeCopyRefresh;
 
 const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER, jwksUrl: config.JWT_JWKS_URL });
 
