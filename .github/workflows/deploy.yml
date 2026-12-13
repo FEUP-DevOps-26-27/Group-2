@@ -1,0 +1,106 @@
+name: Deploy
+
+# Production (deploy/prod): after a green CI run on main, sends that commit to the EC2 instance over SSH and
+# rebuilds it there with Docker Compose, then checks the public URL. Also runs by hand (Actions, "Run
+# workflow"). The production .env lives only on the instance; GitHub holds only the SSH access.
+#
+# Repository secrets: DEPLOY_HOST (public IP), DEPLOY_SSH_KEY (the .pem private key),
+# DEPLOY_KNOWN_HOSTS (`ssh-keyscan -t ed25519 <ip>`, so the runner trusts only our instance).
+# Repository variable: DEPLOY_DOMAIN (G2_DOMAIN, e.g. 203-0-113-10.sslip.io). Steps: deploy/prod/README.md.
+# Pull requests that touch the production files only run `check`: they never deploy.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths: ['deploy/prod/**', 'deploy/edge/**', '.github/workflows/deploy.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  # The production configuration is valid: Compose resolves it with every variable set (placeholder
+  # values), and Caddy accepts the Caddyfile. The images themselves are built by CI (docker-build).
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-check-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compose configuration
+        run: |
+          sed -e 's/^G2_DOMAIN=$/G2_DOMAIN=example.test/' -e 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=check/' \
+            -e 's|^BROKER_URL=$|BROKER_URL=amqps://user:pass@broker.example.test:5671|' \
+            -e 's#^\(JWT_ISSUER\|PLACES_API_URL\|TICKETS_API_URL\|REVIEWS_API_URL\)=$#\1=https://example.test#' \
+            deploy/prod/.env.example > "$RUNNER_TEMP/prod.env"
+          docker compose -f deploy/prod/compose.yaml --env-file "$RUNNER_TEMP/prod.env" config --quiet
+
+      - name: Caddyfile
+        run: |
+          image="$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' deploy/prod/compose.yaml)"
+          docker run --rm -e G2_DOMAIN=example.test -v "$PWD/deploy/prod/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            "$image" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  deploy:
+    # Skipped until the instance is set up (no DEPLOY_DOMAIN variable yet), so main stays green.
+    if: >-
+      vars.DEPLOY_DOMAIN != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One deploy at a time, and never cancelled halfway through.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://${{ vars.DEPLOY_DOMAIN }}
+    env:
+      SSH: ssh prod # host, user and key from ~/.ssh/config (step "SSH access")
+      COMPOSE: docker compose -f deploy/prod/compose.yaml
+    steps:
+      # The commit CI tested (workflow_run), or the latest main (by hand).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # Secrets go through env, never inlined into the script.
+      - name: SSH access
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host prod\n  HostName %s\n  User ubuntu\n  IdentityFile %s\n  UserKnownHostsFile %s\n  StrictHostKeyChecking yes\n' \
+            "$HOST" "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts" > ~/.ssh/config
+
+      # Only committed files; deploy/prod/.env on the instance is not in the archive, so it is kept.
+      - name: Send the code
+        run: git archive --format=tar HEAD | $SSH 'mkdir -p group2 && tar -x -C group2'
+
+      # One image at a time: building them in parallel does not fit in the instance's 1 GB of memory.
+      # Then unused images go and the build cache is capped at 3 GB, so the 20 GB disk does not fill up.
+      - name: Build and start
+        run: |
+          $SSH "cd group2 && COMPOSE_PARALLEL_LIMIT=1 $COMPOSE build && $COMPOSE up -d --wait --remove-orphans"
+          $SSH "docker image prune -f && docker builder prune -f --max-used-space 3GB"
+
+      - name: Check the public URL
+        env:
+          DOMAIN: ${{ vars.DEPLOY_DOMAIN }}
+        run: |
+          for _ in $(seq 1 10); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "https://$DOMAIN/events" || true)"
+            [ "$code" = 200 ] && { echo "GET /events -> 200"; exit 0; }
+            sleep 6
+          done
+          echo "GET /events answered $code"; $SSH "cd group2 && $COMPOSE ps && $COMPOSE logs --tail 50"; exit 1

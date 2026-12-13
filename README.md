@@ -64,6 +64,13 @@ docker compose up -d --build --wait && bash smoke.sh`), also run in CI. Rules fo
 [docs/integration/cross-group-compose.md](docs/integration/cross-group-compose.md). What still waits on
 someone: [docs/integration/blockers.md](docs/integration/blockers.md).
 
+## Production
+
+One AWS EC2 instance with Docker Compose, behind Caddy (HTTPS): the base URL for Group 4's Gateway.
+`docker compose -f deploy/prod/compose.yaml up -d --build`, with `deploy/prod/.env` filled in. Every green
+CI run on `main` is deployed by `.github/workflows/deploy.yml`. Steps in
+[deploy/prod/README.md](deploy/prod/README.md).
+
 ## Scripts
 
 Run from the root (each runs in every workspace that defines it) or per workspace with `-w <path>`.

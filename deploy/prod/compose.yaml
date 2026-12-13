@@ -1,0 +1,181 @@
+# Production: our subsystem on one VM, behind Caddy (HTTPS). The base URL is Group 4's G2_URL.
+# From the repository root, with deploy/prod/.env filled in (see .env.example next to this file):
+#
+#   docker compose -f deploy/prod/compose.yaml up -d --build
+#
+# Differences from the root docker-compose.yml: no mocks, no local broker (Group 4's Amazon MQ), no
+# observability stack, secrets from .env, restart policies, and only Caddy (80, 443) is published.
+# Images are built on the VM: the repository and its GHCR images are private, so building needs no token.
+# Data lives in named volumes; `down` then `up` keeps it. Steps on the VM: deploy/prod/README.md.
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-event-env: &event-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  PORT: 3002
+  INTERNAL_PORT: 3003
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@event-db:5432/event
+  # Group 4's Amazon MQ, as our user: amqps://g2-events:<secret>@<address>:5671 (blocker B10).
+  BROKER_URL: ${BROKER_URL:?set BROKER_URL}
+  # Group 4's Users tokens: `iss` is their Gateway URL; keys at <issuer>/.well-known/jwks.json.
+  JWT_ISSUER: ${JWT_ISSUER:?set JWT_ISSUER}
+  JWT_JWKS_URL: ${JWT_JWKS_URL:-}
+  PROMOTER_SERVICE_URL: http://promoter-api:3004
+  PLACES_API_URL: ${PLACES_API_URL:?set PLACES_API_URL}
+  TICKETS_API_URL: ${TICKETS_API_URL:?set TICKETS_API_URL}
+  REVIEWS_API_URL: ${REVIEWS_API_URL:?set REVIEWS_API_URL}
+
+x-event-build: &event-build
+  context: ../..
+  dockerfile: services/event-service/Dockerfile
+
+services:
+  caddy:
+    <<: *restart
+    image: caddy:2.10-alpine
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      G2_DOMAIN: ${G2_DOMAIN:?set G2_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates: kept, so a restart does not ask Let's Encrypt again
+      - caddy-config:/config
+    depends_on:
+      - edge
+
+  # The same routing as locally (deploy/edge): /events, /me -> event-api, /promoters -> promoter-api.
+  edge:
+    <<: *restart
+    image: nginx:1.27-alpine
+    volumes:
+      - ../edge/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      EVENT_UPSTREAM: http://event-api:3002
+      PROMOTER_UPSTREAM: http://promoter-api:3001
+    depends_on:
+      - event-api
+      - promoter-api
+
+  event-api:
+    <<: *restart
+    build:
+      <<: *event-build
+      target: runtime
+    image: group2-event-service
+    command: ['node', 'dist/main/api.js']
+    environment: *event-env
+    depends_on:
+      event-migrate:
+        condition: service_completed_successfully
+    healthcheck: &event-health
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3002/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Outbox relay, "Event Ends" job and the BookingCancelled consumer. Exactly one replica.
+  event-worker:
+    <<: *restart
+    image: group2-event-service
+    command: ['node', 'dist/main/worker.js']
+    environment: *event-env
+    depends_on:
+      event-api:
+        condition: service_started # event-api builds the image
+      event-migrate:
+        condition: service_completed_successfully
+    healthcheck: *event-health
+
+  event-migrate:
+    build:
+      <<: *event-build
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@event-db:5432/event
+    depends_on:
+      event-db:
+        condition: service_healthy
+
+  event-db:
+    <<: *restart
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: event
+    volumes:
+      - event-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d event']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  promoter-api:
+    <<: *restart
+    build:
+      context: ../..
+      dockerfile: services/promoter-service/Dockerfile
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PORT: 3001
+      INTERNAL_PORT: 3004
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@promoter-db:5432/promoter
+      JWT_ISSUER: ${JWT_ISSUER}
+    depends_on:
+      promoter-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3001/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  promoter-migrate:
+    build:
+      context: ../..
+      dockerfile: services/promoter-service/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@promoter-db:5432/promoter
+    depends_on:
+      promoter-db:
+        condition: service_healthy
+
+  promoter-db:
+    <<: *restart
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: promoter
+    volumes:
+      - promoter-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d promoter']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  caddy-data:
+  caddy-config:
+  event-db-data:
+  promoter-db-data:
