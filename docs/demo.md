@@ -26,8 +26,9 @@ Open these tabs before starting:
 | RabbitMQ UI (`dcn_admin` / `local-dev-password`) | http://localhost:15672                                |
 | GitHub: Actions, issues, pull requests       | https://github.com/FEUP-DevOps-26-27/Group-2/actions      |
 
-Start the dashboard traffic in a second terminal a few minutes before step 6, so the panels have history:
-`scripts/demo.sh traffic 600`.
+Start the dashboard traffic in a second terminal right after step 5, not before: it calls Places and switches
+the Places mock to `fail` and back, which would disturb the resilience steps. `scripts/demo.sh traffic 300`;
+the panels fill within a minute.
 
 **Data survives a restart.** `docker compose down` then `docker compose up -d --wait`: the events created
 by `seed` are still there (named volumes). Only `docker compose down -v` deletes them. The mocks keep their

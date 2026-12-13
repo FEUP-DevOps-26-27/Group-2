@@ -170,6 +170,8 @@ cmd_cancel_booking() {
 cmd_breaker() {
   auth; register_promoter; new_event
   trap 'places_fault ok >/dev/null; rm -f "$BODY"' EXIT
+  # The breaker judges the last 10 s: successful Places calls of earlier steps would dilute the failures.
+  echo "(waiting 10 s so the breaker's window holds only this step's calls)"; sleep 10
   places_fault fail
   call "Places failing -> 503 dependency-unavailable" "${AUTH[@]}" "$EDGE/events/$EVENT_ID/places"
   echo; echo "=== repeated failures: the breaker opens at >= 50% errors over >= 5 calls in 10 s"
