@@ -53,7 +53,7 @@ export const getPromoterProfileRoute = defineRoute({
   path: '/promoters/:promoterId',
   summary: 'Get a promoter public contact email',
   tags: ['Promoters'],
-  auth: 'user',
+  auth: 'caller',
   request: { params: promoterIdParamsSchema },
   responses: {
     200: jsonResponse(z.object({ contactEmail: z.string() }), 'Promoter contact email'),
