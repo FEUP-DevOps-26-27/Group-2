@@ -140,10 +140,15 @@ It uses the same host ports as the local stack, so stop that first. Group 4's pa
 ```sh
 docker compose down
 (cd deploy/integration && docker compose up -d --build --wait && bash smoke.sh)   # every line OK
+(cd deploy/integration && bash e2e-scenario.sh)   # steps 0-7 with Group 5's real Places: "all steps passed"
 (cd deploy/integration && docker compose down -v)
 ```
 
-The numbered scenario across groups is #39.
+The end-to-end scenario (#39): a promoter creates an event, gets places from Group 5 and books one, publishes
+it; the venue manager cancels the booking at Group 5; `BookingCancelled` cancels our event and Group 5 consumes
+our `EventCancelled`. Everything goes through Group 4's Gateway, tokens and broker. On Docker Desktop for
+Windows, prefix the `up` with `COMPOSE_BAKE=false` (Group 5 is built from its git repository, which bake
+mishandles there).
 
 Between rehearsals: `scripts/demo.sh fault ok` if a step was interrupted; `docker compose down -v` starts
 from empty databases.
