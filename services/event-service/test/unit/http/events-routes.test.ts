@@ -14,6 +14,7 @@ import { UpdateEvent } from '../../../src/application/commands/update-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { PlaceCopyRefresh } from '../../../src/application/place-copy-refresh.js';
+import { FindEvents } from '../../../src/application/queries/find-events.js';
 import { GetEventDetails } from '../../../src/application/queries/get-event-details.js';
 import { ListMyEvents } from '../../../src/application/queries/list-my-events.js';
 import { GetReviewEligibility } from '../../../src/application/queries/get-review-eligibility.js';
@@ -36,7 +37,7 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (getReviewEligibility, getEventDetails, listMyEvents, createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent, updateEvent)', () => {
+describe('events routes (findEvents, getReviewEligibility, getEventDetails, listMyEvents, createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent, updateEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   const stored = anEvent({ placeId: VENUE_ID, placeName: 'Stored', city: 'Stored City' });
@@ -66,6 +67,7 @@ describe('events routes (getReviewEligibility, getEventDetails, listMyEvents, cr
     const integrationEvents = new IntegrationEventMapper();
     const routes = eventsRoutes({
       getReviewEligibility: new GetReviewEligibility(store),
+      findEvents: new FindEvents(store),
       getEventDetails: new GetEventDetails(store, refresh),
       listMyEvents: new ListMyEvents(store, refresh),
       createEvent: new CreateEvent(promoters, store.unitOfWork()),
@@ -388,6 +390,22 @@ describe('events routes (getReviewEligibility, getEventDetails, listMyEvents, cr
     it('400 for invalid eventId and 404 for unknown event', async () => {
       expect((await request(app).get('/events/nope')).status).toBe(400);
       expect((await request(app).get(`/events/${randomUUID()}`)).status).toBe(404);
+    });
+  });
+
+  describe('GET /events', () => {
+    it('200 publicly with PUBLISHED events only, supporting filters and pagination', async () => {
+      const res = await request(app).get('/events?category=MUSIC&city=Porto&page=1&limit=10');
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(1);
+      expect(res.body.items[0].eventId).toBe(published.eventId);
+    });
+
+    it('400 for invalid category, date, page, or limit', async () => {
+      expect((await request(app).get('/events?category=NOPE')).status).toBe(400);
+      expect((await request(app).get('/events?from=not-a-date')).status).toBe(400);
+      expect((await request(app).get('/events?page=0')).status).toBe(400);
+      expect((await request(app).get('/events?limit=101')).status).toBe(400);
     });
   });
 

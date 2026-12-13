@@ -21,6 +21,7 @@ import { PostponeEvent } from '../application/commands/postpone-event.js';
 import { UpdateEvent } from '../application/commands/update-event.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
+import { FindEvents } from '../application/queries/find-events.js';
 import { GetEventDetails } from '../application/queries/get-event-details.js';
 import { ListMyEvents } from '../application/queries/list-my-events.js';
 import { GetReviewEligibility } from '../application/queries/get-review-eligibility.js';
@@ -91,6 +92,7 @@ const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logge
 // with createEvent = new CreateEvent(unitOfWork, integrationEvents),
 //      bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
 //      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
+const findEvents = new FindEvents(events);
 const getEventDetails = new GetEventDetails(events, placeCopyRefresh);
 const listMyEvents = new ListMyEvents(events, placeCopyRefresh);
 const createEvent = new CreateEvent(promoters, unitOfWork);
@@ -112,6 +114,7 @@ const updateEvent = new UpdateEvent(
 const routes: BoundRoute[] = [
   ...eventsRoutes({
     getReviewEligibility,
+    findEvents,
     getEventDetails,
     listMyEvents,
     createEvent,

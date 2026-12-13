@@ -6,6 +6,7 @@ import type { DeleteEvent } from '../../../application/commands/delete-event.js'
 import type { PublishEvent } from '../../../application/commands/publish-event.js';
 import type { PostponeEvent } from '../../../application/commands/postpone-event.js';
 import type { UpdateEvent } from '../../../application/commands/update-event.js';
+import type { FindEvents } from '../../../application/queries/find-events.js';
 import type { GetEventDetails } from '../../../application/queries/get-event-details.js';
 import type { GetReviewEligibility } from '../../../application/queries/get-review-eligibility.js';
 import type { ListMyEvents } from '../../../application/queries/list-my-events.js';
@@ -153,6 +154,45 @@ export const bookPlaceRoute = defineRoute({
     ),
     422: problemResponse('Places does not know the place or refuses the booking.'),
     503: problemResponse('Places is unavailable.'),
+  },
+});
+
+const eventCategorySchema = z.enum([
+  'MUSIC',
+  'THEATER',
+  'SPORTS',
+  'CONFERENCE',
+  'OTHER',
+] as const satisfies readonly EventCategoryValue[]);
+
+export const findEventsRoute = defineRoute({
+  operationId: 'findEvents',
+  method: 'get',
+  path: '/events',
+  summary: 'Search public PUBLISHED events',
+  description:
+    'Returns a page of PUBLISHED events, optionally filtered by category, city, and start date range. No dependency on any external service.',
+  tags: ['Events'],
+  auth: 'public',
+  request: {
+    query: z.object({
+      category: eventCategorySchema.optional(),
+      city: z.string().trim().min(1).optional(),
+      from: z.iso
+        .datetime({ offset: true })
+        .transform((s) => new Date(s))
+        .optional(),
+      to: z.iso
+        .datetime({ offset: true })
+        .transform((s) => new Date(s))
+        .optional(),
+      page: queryInteger.pipe(z.number().min(1)).default(1),
+      limit: queryInteger.pipe(z.number().min(1).max(100)).default(20),
+    }),
+  },
+  responses: {
+    200: jsonResponse(eventPageSchema, 'A page of published events.'),
+    400: problemResponse('Invalid query parameters.'),
   },
 });
 
@@ -380,6 +420,7 @@ export const eventsRouteDefinitions = [
   getReviewEligibilityRoute,
   getEventDetailsRoute,
   listMyEventsRoute,
+  findEventsRoute,
   createEventRoute,
   requestPlacesRoute,
   bookPlaceRoute,
@@ -392,6 +433,7 @@ export const eventsRouteDefinitions = [
 
 export interface EventsUseCases {
   getReviewEligibility: GetReviewEligibility;
+  findEvents: FindEvents;
   getEventDetails: GetEventDetails;
   listMyEvents: ListMyEvents;
   createEvent: CreateEvent;
@@ -419,6 +461,19 @@ export function eventsRoutes(useCases: EventsUseCases): BoundRoute[] {
         endDateTime: new Date(body.endDateTime),
       });
       res.status(201).json(created);
+    }),
+    bind(findEventsRoute, async ({ query }, res) => {
+      res.json(
+        await useCases.findEvents.execute(
+          {
+            ...(query.category !== undefined ? { category: query.category } : {}),
+            ...(query.city !== undefined ? { city: query.city } : {}),
+            ...(query.from !== undefined ? { from: query.from } : {}),
+            ...(query.to !== undefined ? { to: query.to } : {}),
+          },
+          { page: query.page, limit: query.limit },
+        ),
+      );
     }),
     bind(getEventDetailsRoute, async ({ params }, res) => {
       res.json(await useCases.getEventDetails.execute(params.eventId, identity(res).userId));

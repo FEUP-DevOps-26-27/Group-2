@@ -20,6 +20,7 @@ import { ConcurrencyConflictError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import type { TransactionContext, UnitOfWork } from '../../../src/application/ports.js';
 import { PlaceCopyRefresh } from '../../../src/application/place-copy-refresh.js';
+import { FindEvents } from '../../../src/application/queries/find-events.js';
 import { GetEventDetails } from '../../../src/application/queries/get-event-details.js';
 import { ListMyEvents } from '../../../src/application/queries/list-my-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
@@ -106,6 +107,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
       documentedRoutes: eventsRouteDefinitions,
       verifier: testVerifier,
       routes: eventsRoutes({
+        findEvents: new FindEvents(repository),
         getEventDetails: new GetEventDetails(repository, refresh),
         listMyEvents: new ListMyEvents(repository, refresh),
         requestPlaces: new RequestPlaces(repository, places),

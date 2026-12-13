@@ -4,6 +4,7 @@ import type {
   BookingOrder,
   CurrentBooking,
   EventRepository,
+  EventSearchFilters,
   OutboxMessage,
   Page,
   PageResult,
@@ -88,8 +89,24 @@ export class InMemoryEvents implements EventRepository {
     this.rows.set(event.eventId, event.toSnapshot());
     return Promise.resolve();
   }
-  search(): never {
-    throw new Error('not used');
+  search(filters: EventSearchFilters, page: Page): Promise<PageResult<Event>> {
+    const all = [...this.rows.values()]
+      .filter((r) => {
+        if (r.status !== 'PUBLISHED') return false;
+        if (filters.category && r.category !== filters.category) return false;
+        if (filters.city && r.city?.toLowerCase() !== filters.city.toLowerCase()) return false;
+        if (filters.from && r.startDateTime < filters.from) return false;
+        if (filters.to && r.startDateTime > filters.to) return false;
+        return true;
+      })
+      .sort((a, b) => a.startDateTime.getTime() - b.startDateTime.getTime());
+    const start = (page.page - 1) * page.limit;
+    return Promise.resolve({
+      items: all.slice(start, start + page.limit).map((r) => Event.fromSnapshot(r)),
+      total: all.length,
+      page: page.page,
+      limit: page.limit,
+    });
   }
   listByPromoter(
     promoterId: string,
