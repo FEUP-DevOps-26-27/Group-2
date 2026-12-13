@@ -9,6 +9,7 @@ import { CreateEvent } from '../../../src/application/commands/create-event.js';
 import { CancelEvent } from '../../../src/application/commands/cancel-event.js';
 import { DeleteEvent } from '../../../src/application/commands/delete-event.js';
 import { PublishEvent } from '../../../src/application/commands/publish-event.js';
+import { PostponeEvent } from '../../../src/application/commands/postpone-event.js';
 import { DependencyUnavailableError, PlacesRefusedError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
@@ -24,7 +25,7 @@ const OWNER = await asUser('promoter-1');
 const CLIENT = await asUser('promoter-1', ['client']);
 const VENUE_ID = randomUUID();
 
-describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent)', () => {
+describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, deleteEvent, publishEvent, postponeEvent)', () => {
   const draft = aDraft({ maxTickets: 100 });
   const published = anEvent();
   let places: FakePlaces;
@@ -54,6 +55,12 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       cancelEvent: new CancelEvent(store.unitOfWork(), integrationEvents),
       deleteEvent: new DeleteEvent(store, store.unitOfWork(), places),
       publishEvent: new PublishEvent(store, store.unitOfWork(), integrationEvents, places),
+      postponeEvent: new PostponeEvent(
+        store,
+        store.unitOfWork(),
+        integrationEvents,
+        new BookingFlow(places, new SilentLogger()),
+      ),
     });
     app = createApp({
       logger: pino({ level: 'silent' }),
@@ -502,6 +509,98 @@ describe('events routes (createEvent, requestPlaces, bookPlace, cancelEvent, del
       places.failure = new DependencyUnavailableError('places');
       expect((await publish(draftWithPlace.eventId)).status).toBe(503);
       expect(store.get(draftWithPlace.eventId).status).toBe('DRAFT');
+      expect(store.outbox).toEqual([]);
+    });
+  });
+  describe('POST /events/:eventId/postpone', () => {
+    const postpone = (eventId: string, body: unknown, headers: Record<string, string> = OWNER) =>
+      request(app)
+        .post(`/events/${eventId}/postpone`)
+        .set(headers)
+        .send(body as object);
+    // `published` is booked for 2027-01-10, 20:00–23:00 UTC.
+    const sameDay = {
+      newStartDateTime: '2027-01-10T21:00:00Z',
+      newEndDateTime: '2027-01-10T23:30:00Z',
+    };
+    const otherDay = {
+      newStartDateTime: '2027-02-14T20:00:00Z',
+      newEndDateTime: '2027-02-14T23:00:00Z',
+    };
+
+    it('204 for a time-only change: no Rebooking, EventPostponed in the outbox', async () => {
+      const res = await postpone(published.eventId, sameDay);
+      expect(res.status).toBe(204);
+      expect(res.text).toBe('');
+      const saved = store.get(published.eventId);
+      expect(saved.schedule.startDateTime).toEqual(new Date(sameDay.newStartDateTime));
+      expect(saved.reservationId).toBe(published.reservationId);
+      expect(places.bookCalls).toEqual([]);
+      expect(store.outbox.map((m) => m.type)).toEqual(['EventPostponed']);
+    });
+
+    it('204 for a day change: Rebooking with Places, new booking id kept', async () => {
+      const res = await postpone(published.eventId, otherDay);
+      expect(res.status).toBe(204);
+      expect(places.bookCalls).toHaveLength(1);
+      expect(places.bookCalls[0]?.replacesBookingId).toBe(published.reservationId);
+      expect(store.get(published.eventId).reservationId).toBe('booking-new');
+      expect(store.outbox.map((m) => m.type)).toEqual(['EventPostponed']);
+    });
+
+    it('400 for an invalid id or body, end before start, or end in the past', async () => {
+      expect((await postpone('nope', otherDay)).status).toBe(400);
+      expect((await postpone(published.eventId, {})).status).toBe(400);
+      expect(
+        (await postpone(published.eventId, { ...otherDay, newStartDateTime: 'tomorrow' })).status,
+      ).toBe(400);
+      expect(
+        (
+          await postpone(published.eventId, {
+            newStartDateTime: otherDay.newEndDateTime,
+            newEndDateTime: otherDay.newStartDateTime,
+          })
+        ).status,
+      ).toBe(400);
+      const past = await postpone(published.eventId, {
+        newStartDateTime: '2020-01-01T20:00:00Z',
+        newEndDateTime: '2020-01-01T23:00:00Z',
+      });
+      expect(past.status).toBe(400);
+      expect(past.body.type).toBe('urn:group2:problem:end-in-past');
+      expect(places.bookCalls).toEqual([]);
+    });
+
+    it('401 without a token, 403 for a client, 403 for another user', async () => {
+      expect((await postpone(published.eventId, otherDay, {})).status).toBe(401);
+      const client = await postpone(published.eventId, otherDay, CLIENT);
+      expect(client.status).toBe(403);
+      expect(client.body.type).toBe('urn:group2:problem:forbidden-role');
+      expect((await postpone(published.eventId, otherDay, await asUser('x'))).status).toBe(403);
+      expect(places.bookCalls).toEqual([]);
+    });
+
+    it('404 for an unknown event', async () => {
+      expect((await postpone(randomUUID(), otherDay)).status).toBe(404);
+    });
+
+    it('409 when the event is not PUBLISHED', async () => {
+      expect((await postpone(draft.eventId, otherDay)).status).toBe(409);
+      expect(places.bookCalls).toEqual([]);
+    });
+
+    it('409 and 422 when Places refuses the Rebooking; nothing is saved', async () => {
+      places.bookFailure = new PlacesRefusedError('conflict', 'days-taken', 'taken');
+      expect((await postpone(published.eventId, otherDay)).status).toBe(409);
+      places.bookFailure = new PlacesRefusedError('unprocessable', 'invalid', 'invalid');
+      expect((await postpone(published.eventId, otherDay)).status).toBe(422);
+      expect(store.get(published.eventId).reservationId).toBe(published.reservationId);
+      expect(store.outbox).toEqual([]);
+    });
+
+    it('503 when Places is unavailable', async () => {
+      places.bookFailure = new DependencyUnavailableError('places');
+      expect((await postpone(published.eventId, otherDay)).status).toBe(503);
       expect(store.outbox).toEqual([]);
     });
   });
