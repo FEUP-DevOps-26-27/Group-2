@@ -6,11 +6,14 @@
 #   scripts/demo.sh seed              a promoter and events in DRAFT, DRAFT with a place, PUBLISHED, CANCELLED
 #   scripts/demo.sh flow              registerPromoter, createEvent, requestPlaces, bookPlace, publish, postpone
 #   scripts/demo.sh security          401 (no token), 403 (client), 403 (not the owner), 200 (owner)
+#   scripts/demo.sh architecture      services running, a command and a query, a sync call, data from Places
 #   scripts/demo.sh cancel-booking    Places cancels a booking: BookingCancelled -> event CANCELLED -> EventCancelled
 #   scripts/demo.sh breaker           Places failing: 503, breaker opens, Places back, breaker closes
 #   scripts/demo.sh timeout           Places slower than the 3 s client timeout: 503 after ~3 s
+#   scripts/demo.sh fallback          Places down: the owner still reads the event, with the stored place copy
 #   scripts/demo.sh fault ok|fail|slow [delayMs]   set the Places mock by hand
 #   scripts/demo.sh traffic [seconds] mixed traffic for the dashboard (200, 401, 403, 404, 503), default 60 s
+#   eval "$(scripts/demo.sh token)"   tokens and event ids in the shell, to call any operation by hand
 #
 # Env: EDGE=http://localhost:8000  MOCKS=http://localhost:4000
 set -euo pipefail
@@ -89,10 +92,21 @@ publish() {
   req -X POST "${AUTH[@]}" "$EDGE/events/$1/publish"
   [ "$STATUS" = 204 ] || die "publishEvent answered $STATUS: $(cat "$BODY")"
 }
-# status_of <eventId>: read from the event database (there is no read endpoint on main yet).
+# status_of <eventId>: the status from getEventDetails (a public read: it never calls Places).
 status_of() {
-  docker compose exec -T event-db psql -U postgres -d event -tAc \
-    "SELECT status FROM event WHERE event_id = '$1'"
+  curl -s "$EDGE/events/$1" | sed -n 's/.*"status":"\([^"]*\)".*/\1/p'
+}
+# logs_with [--prefix] <text> <service...>: the log lines of those services that contain <text> (waits for
+# the flush). With --prefix each line keeps the name of the service that wrote it.
+logs_with() {
+  local prefix=--no-log-prefix out="" i
+  [ "$1" = --prefix ] && { prefix=; shift; }
+  local text="$1"; shift
+  for i in $(seq 1 10); do
+    out="$(docker compose logs $prefix "$@" 2>/dev/null | grep -F "$text" || true)"
+    [ -n "$out" ] && break; sleep 1
+  done
+  echo "${out:-(no log line yet: docker compose logs $* | grep $text)}"
 }
 
 cmd_seed() {
@@ -156,15 +170,61 @@ cmd_cancel_booking() {
     -X POST "${JSON[@]}" -d '{"reason":"Venue closed for repairs"}' "$MOCKS/places/__mock/bookings/$booking/cancel"
   sleep 3
   echo; echo "Event $EVENT_ID is now $(status_of "$EVENT_ID"). Worker log:"
-  local line="" i
-  for i in $(seq 1 10); do # the log line can take a moment to be flushed
-    line="$(docker compose logs --no-log-prefix event-worker 2>/dev/null | grep "$booking" | tail -n 1 || true)"
-    [ -n "$line" ] && break; sleep 1
-  done
-  echo "${line:-(not flushed yet: docker compose logs event-worker | grep $booking)}" | pretty
+  logs_with "$booking" event-worker | tail -n 1 | pretty
   echo; echo "Messages written by the event service for this event:"
   docker compose exec -T event-db psql -U postgres -d event -c \
     "SELECT type, published_at IS NOT NULL AS published FROM outbox WHERE payload->'payload'->>'eventId' = '$EVENT_ID' ORDER BY occurred_at"
+}
+
+cmd_architecture() {
+  echo "=== every service of the diagram is running"
+  docker compose ps --format 'table {{.Service}}\t{{.Status}}'
+  auth; register_promoter
+  # A command and a query, each tagged with a request id that the event service forwards to the promoter service.
+  local rid; rid="$(cat /proc/sys/kernel/random/uuid)"
+  local day; day="$(date -u -d "+$(( 400 + RANDOM % 3000 )) days" +%F)"
+  call "command createEvent: POST /events (X-Request-Id $rid)" -X POST "${AUTH[@]}" "${JSON[@]}" \
+    -H "X-Request-Id: $rid" \
+    -d "{\"title\":\"Demo concert\",\"description\":\"Demo\",\"category\":\"MUSIC\",\"maxTickets\":100,\"startDateTime\":\"${day}T20:00:00Z\",\"endDateTime\":\"${day}T23:00:00Z\"}" \
+    "$EDGE/events"
+  [ "$STATUS" = 201 ] || die "createEvent failed"
+  local id; id="$(field eventId)"
+  echo "Handled by event-api, which first asks promoter-api synchronously whether the caller is a promoter."
+  echo "Both log the same request id (REST call GET /promoters/{id} on the internal listener):"
+  logs_with --prefix "$rid" event-api promoter-api | grep '"method"' |
+    sed -E 's/^([a-z-]+)-[0-9]+ +\| .*"method":"([A-Z]+)","url":"([^"]+)","status":([0-9]+).*/  \1: \2 \3 -> \4/'
+  call "query getPromoterProfile: GET /promoters/$PROMOTER (handled by promoter-api)" "${AUTH[@]}" \
+    "$EDGE/promoters/$PROMOTER"
+  book "$id"
+  echo; echo "=== data owned by Places: the booking id, and the place name and city copied into our event"
+  pretty < "$BODY"; echo
+  call "getEventDetails as the owner: placeName and city come from Places, refreshed on owner reads" \
+    "${AUTH[@]}" "$EDGE/events/$id"
+}
+
+cmd_fallback() {
+  auth; register_promoter; new_event 'Concert read while Places is down'; book "$EVENT_ID"
+  trap 'places_fault ok >/dev/null; rm -f "$BODY"' EXIT
+  call "Places healthy: the owner's read refreshes the place copy from Places" "${AUTH[@]}" "$EDGE/events/$EVENT_ID"
+  places_fault fail
+  call "Places failing: the owner still gets 200, with the stored place copy" "${AUTH[@]}" "$EDGE/events/$EVENT_ID"
+  places_fault ok
+  echo "event-api log:"
+  logs_with "$EVENT_ID" event-api | grep 'stored place copy' | tail -n 1 | pretty
+  echo "In Grafana, row Resilience: 'Fallbacks (last 5 min)' goes up (Prometheus scrapes every 5 s)."
+}
+
+# Prints shell assignments for calling any operation by hand: eval "$(scripts/demo.sh token)".
+cmd_token() {
+  auth; register_promoter
+  new_event 'Draft for manual calls' >/dev/null; local draft="$EVENT_ID"
+  new_event 'Published for manual calls' >/dev/null; book "$EVENT_ID"; publish "$EVENT_ID"
+  echo "export EDGE='$EDGE'"
+  echo "export TOKEN='${AUTH[1]#Authorization: Bearer }'"
+  echo "export CLIENT_TOKEN='$(token '["client"]')'"
+  echo "export PROMOTER_ID='$PROMOTER'"
+  echo "export DRAFT_ID='$draft'"
+  echo "export EVENT_ID='$EVENT_ID'"
 }
 
 cmd_breaker() {
@@ -212,7 +272,9 @@ cmd_traffic() {
     curl -s -o /dev/null "$EDGE/events/$EVENT_ID/places"                               # 401
     curl -s -o /dev/null -H "Authorization: Bearer $client" "$EDGE/events/$EVENT_ID/places" # 403
     curl -s -o /dev/null "${AUTH[@]}" "$EDGE/events/00000000-0000-4000-8000-000000000000/places" # 404
-    i=$(( i + 4 )); sleep 0.5
+    curl -s -o /dev/null "${AUTH[@]}" "$EDGE/promoters/$PROMOTER"                      # promoter-api 200
+    curl -s -o /dev/null "${AUTH[@]}" "$EDGE/promoters/$OTHER_PROMOTER"                # promoter-api 404
+    i=$(( i + 6 )); sleep 0.5
   done
   echo "Sent $i requests."
 }
@@ -221,10 +283,13 @@ case "${1:-}" in
   seed) cmd_seed ;;
   flow) cmd_flow ;;
   security) cmd_security ;;
+  architecture) cmd_architecture ;;
   cancel-booking) cmd_cancel_booking ;;
   breaker) cmd_breaker ;;
   timeout) cmd_timeout ;;
+  fallback) cmd_fallback ;;
+  token) cmd_token ;;
   fault) [ -n "${2:-}" ] || die "usage: $0 fault ok|fail|slow [delayMs]"; places_fault "$2" "${3:-}" ;;
   traffic) cmd_traffic "${2:-60}" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
