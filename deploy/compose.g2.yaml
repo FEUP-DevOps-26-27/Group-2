@@ -141,7 +141,19 @@ services:
       JWT_ISSUER: ${G2_JWT_ISSUER:-http://localhost:8080}
       # Used once the promoter service passes jwksUrl (blocker B3).
       JWT_JWKS_URL: ${G2_JWT_JWKS_URL:-http://gateway:8080/.well-known/jwks.json}
-    # Blocker B5: add a g2-promoter-migrate service (and depends_on it) when the promoter service has migrations.
+    depends_on:
+      g2-promoter-migrate:
+        condition: service_completed_successfully
+
+  # Applies the promoter service's Prisma migrations, then exits; g2-promoter-api starts only after it succeeds.
+  # Built from this repository (no published migrate image for the promoter service).
+  g2-promoter-migrate:
+    build:
+      context: ..
+      dockerfile: services/promoter-service/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@g2-promoter-db:5432/promoter
     depends_on:
       g2-promoter-db:
         condition: service_healthy

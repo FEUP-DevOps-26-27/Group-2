@@ -3,5 +3,5 @@
 # Blocker B7: their service names are not prefixed (db, users, gateway, broker...) and they publish fixed
 # host ports; fine here, but asked to change for the all-groups compose (docs/integration/cross-group-compose.md).
 include:
-  - path: https://github.com/FEUP-DevOps-26-27/group4.git#be9aaf089e160c80c5ddbd101e544da00e903349:compose.yaml
+  - path: https://github.com/FEUP-DevOps-26-27/group4.git#b2a4d3f6e6471fe93b8c23748dd43fc6b1397960:compose.yaml
     env_file: g4.env

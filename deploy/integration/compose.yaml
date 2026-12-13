@@ -2,7 +2,8 @@
 #
 #   cd deploy/integration
 #   docker compose up -d --build --wait
-#   bash smoke.sh
+#   bash smoke.sh          checks the wiring
+#   bash e2e-scenario.sh   the end-to-end scenario with Group 5's real Places (#39)
 #   docker compose down -v
 #
 # Run it from this folder: it reads .env (COMPOSE_PROFILES) here, and Compose resolves the blocks'
@@ -14,7 +15,7 @@ name: dcn-integration
 
 include:
   - blocks/g4.yaml # Gateway, Users (tokens), broker: Group 4's own local platform, pinned
-  - blocks/g2.yaml # us (event + promoter services, edge), with mocks for G1/G3/G5 (blocker B6)
-  - blocks/g5.yaml # Places: placeholder until Group 5 publishes something includable (B6)
+  - blocks/g2.yaml # us (event + promoter services, edge), with mocks for G1/G3 (blocker B6)
+  - blocks/g5.yaml # Places: Group 5's real service, built from their repo at a pinned commit
   - blocks/g3.yaml # Ticketing & Billing: placeholder (B6)
   - blocks/g1.yaml # Reviews: placeholder (B6)
