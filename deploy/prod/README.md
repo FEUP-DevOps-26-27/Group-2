@@ -27,7 +27,7 @@ On the instance (`ssh -i ~/.ssh/group2.pem ubuntu@<ip>`): Docker and 2 GB of swa
 more than 1 GB of memory), then log out so the `docker` group applies:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 docker-buildx
 sudo usermod -aG docker ubuntu
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
@@ -53,15 +53,16 @@ Settings → Secrets and variables → Actions:
 ## 3. Deploy
 
 Every push to `main` whose CI run passes is deployed by `.github/workflows/deploy.yml`: it sends the tested
-commit over SSH (`git archive`, so only committed files; the `.env` on the instance is kept), runs
-`docker compose -f deploy/prod/compose.yaml up -d --build --wait` there, and checks
+commit over SSH (`git archive`, so only committed files; the `.env` on the instance is kept), builds the images one at a
+time (they do not fit in 1 GB of memory in parallel), runs `docker compose -f deploy/prod/compose.yaml up -d --wait`
+there, and checks
 `https://<G2_DOMAIN>/events`. Actions → Deploy → **Run workflow** deploys `main` by hand.
 
 By hand from your clone, the same thing:
 
 ```bash
 git archive main | ssh -i ~/.ssh/group2.pem ubuntu@<ip> 'mkdir -p group2 && tar -x -C group2'
-ssh -i ~/.ssh/group2.pem ubuntu@<ip> 'cd group2 && docker compose -f deploy/prod/compose.yaml up -d --build --wait'
+ssh -i ~/.ssh/group2.pem ubuntu@<ip> 'cd group2 && COMPOSE_PARALLEL_LIMIT=1 docker compose -f deploy/prod/compose.yaml build && docker compose -f deploy/prod/compose.yaml up -d --wait'
 ```
 
 The databases and the certificates live in named volumes: a deploy or a reboot keeps them

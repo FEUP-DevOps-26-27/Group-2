@@ -59,8 +59,12 @@ jobs:
       - name: Send the code
         run: git archive --format=tar HEAD | $SSH 'mkdir -p group2 && tar -x -C group2'
 
+      # One image at a time: building them in parallel does not fit in the instance's 1 GB of memory.
+      # Then unused images go and the build cache is capped at 3 GB, so the 20 GB disk does not fill up.
       - name: Build and start
-        run: $SSH "cd group2 && $COMPOSE up -d --build --wait --remove-orphans && docker image prune -f"
+        run: |
+          $SSH "cd group2 && COMPOSE_PARALLEL_LIMIT=1 $COMPOSE build && $COMPOSE up -d --wait --remove-orphans"
+          $SSH "docker image prune -f && docker builder prune -f --max-used-space 3GB"
 
       - name: Check the public URL
         env:
