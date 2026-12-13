@@ -26,25 +26,25 @@ Gateway, keys from `/.well-known/jwks.json`). The roles come from the `roles` cl
 - **503:** a dependency is down (your keys, Places, ...).
 
 **Shapes.** The exact requests and responses are in the attached `event-service.yaml` (OpenAPI 3).
-Planned routes are added to it as they land (B11).
+Every route below is implemented (B11, done 2026-12-13); the `/promoters` routes are in `promoter-service.yaml`.
 
 | Method and path | What it does | Access | Status |
 |---|---|---|---|
-| `POST /promoters` | Register as a promoter (profile) | Any user | planned (#2) |
-| `PUT /promoters/me` | Update my promoter profile | Promoter | planned (#3) |
-| `GET /promoters/{promoterId}` | Promoter profile (contact email only) | Any user | planned (#4) |
-| `POST /events` | Create an event (DRAFT) | Promoter | planned (#6) |
-| `PUT /events/{eventId}` | Update an event | Owner | planned (#7) |
-| `DELETE /events/{eventId}` | Delete a DRAFT event | Owner | planned (#8) |
+| `POST /promoters` | Register as a promoter (profile) | Any user | **available** |
+| `PUT /promoters/me` | Update my promoter profile | Promoter | **available** |
+| `GET /promoters/{promoterId}` | Promoter profile (contact email only) | Any user | **available** |
+| `POST /events` | Create an event (DRAFT) | Promoter | **available** |
+| `PUT /events/{eventId}` | Update an event | Owner | **available** |
+| `DELETE /events/{eventId}` | Delete a DRAFT event | Owner | **available** |
 | `GET /events/{eventId}/places` | Places available for the event's dates and size | Owner, event in DRAFT | **available** |
 | `PUT /events/{eventId}/place` | Book a place for the event | Owner | **available** |
-| `POST /events/{eventId}/publish` | Publish the event | Owner | planned (#11) |
-| `POST /events/{eventId}/postpone` | Postpone the event | Owner | planned (#12) |
-| `POST /events/{eventId}/cancel` | Cancel the event | Owner | planned (#13) |
-| `GET /events/{eventId}` | Event details | **Public**, except DRAFT (owner only). Please make it public at the Gateway (B7) | planned (#14) |
-| `GET /events?category=&city=&from=&to=&page=&limit=` | Search published events | Public | planned (#15) |
-| `GET /me/events?status=` | My events | Promoter | planned (#16) |
-| `GET /events/{eventId}/rating?includeReviews=` | Event rating (from Group 1) | Any user | planned (#28) |
+| `POST /events/{eventId}/publish` | Publish the event | Owner | **available** |
+| `POST /events/{eventId}/postpone` | Postpone the event | Owner | **available** |
+| `POST /events/{eventId}/cancel` | Cancel the event | Owner | **available** |
+| `GET /events/{eventId}` | Event details | **Public**, except DRAFT (owner only). Please make it public at the Gateway (B7) | **available** |
+| `GET /events?category=&city=&from=&to=&page=&limit=` | Search published events | Public | **available** |
+| `GET /me/events?status=` | My events | Promoter | **available** |
+| `GET /events/{eventId}/rating?includeReviews=` | Event rating (from Group 1) | Any user | **available** |
 
 Routes for other services only, not for the frontend and not through the Gateway:
 - `GET /promoters/{promoterId}/tax-id` (Group 3);
