@@ -15,10 +15,14 @@ import {
 } from '../../../src/adapters/http/routes/events.routes.js';
 import { BookingFlow } from '../../../src/application/booking-flow.js';
 import { BookPlace } from '../../../src/application/commands/book-place.js';
+import { CancelEvent } from '../../../src/application/commands/cancel-event.js';
 import { ConcurrencyConflictError } from '../../../src/application/errors.js';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
 import type { TransactionContext, UnitOfWork } from '../../../src/application/ports.js';
+import { PlaceCopyRefresh } from '../../../src/application/place-copy-refresh.js';
 import { FindEvents } from '../../../src/application/queries/find-events.js';
+import { GetEventDetails } from '../../../src/application/queries/get-event-details.js';
+import { ListMyEvents } from '../../../src/application/queries/list-my-events.js';
 import { RequestPlaces } from '../../../src/application/queries/request-places.js';
 import { asUser, testVerifier } from '../../support/auth.js';
 import { createLogger } from '../../../src/shared/logger.js';
@@ -88,6 +92,12 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
       },
     });
     const places = new HttpPlacesClient(http);
+    const refresh = new PlaceCopyRefresh(
+      places,
+      new PrismaUnitOfWork(prisma),
+      { recordFallback: () => {} },
+      logger,
+    );
     unitOfWork = new FlakyUnitOfWork(
       new PrismaUnitOfWork(prisma),
       () => new ConcurrencyConflictError('Event', 'x'),
@@ -98,6 +108,8 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
       verifier: testVerifier,
       routes: eventsRoutes({
         findEvents: new FindEvents(repository),
+        getEventDetails: new GetEventDetails(repository, refresh),
+        listMyEvents: new ListMyEvents(repository, refresh),
         requestPlaces: new RequestPlaces(repository, places),
         bookPlace: new BookPlace(
           repository,
@@ -106,6 +118,7 @@ describeDb('requestPlaces and bookPlace over HTTP (Postgres + mocks app)', () =>
           places,
           new BookingFlow(places, logger),
         ),
+        cancelEvent: new CancelEvent(unitOfWork, new IntegrationEventMapper()),
       }),
     });
   });

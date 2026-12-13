@@ -1,0 +1,162 @@
+import type { RequestHandler, Response } from 'express';
+import { bearerToken, InvalidTokenError, type VerifiedUser } from '@group2/auth';
+import type { Logger } from '../../shared/logger.js';
+import { HttpProblem, problemType } from './problem.js';
+
+export const USER_ID_HEADER = 'X-User-Id';
+export const SERVICE_NAME_HEADER = 'X-Service-Name';
+
+/** `public` is reachable from the internet; `internal` only on the private network. */
+export type Listener = 'public' | 'internal';
+
+export interface Identity {
+  userId?: string;
+  roles: string[];
+  serviceName?: string;
+}
+
+export interface TokenVerifier {
+  verify(token: string): Promise<VerifiedUser>;
+}
+
+const nonEmpty = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+};
+
+const BEARER_CHALLENGE = 'Bearer';
+const INVALID_TOKEN_CHALLENGE = 'Bearer error="invalid_token"';
+
+/** Refuses every token: the safe default when no verifier is configured. */
+export const rejectAllTokens: TokenVerifier = {
+  verify: () => Promise.reject(new InvalidTokenError('bad-signature')),
+};
+
+export interface IdentifyOptions {
+  verifier: TokenVerifier;
+  listener: Listener;
+  logger: Logger;
+}
+
+/** Reads the caller's identity on every request (mounted by createApp). */
+export function identify({ verifier, listener, logger }: IdentifyOptions): RequestHandler {
+  return async (req, res, next) => {
+    const id: Identity = { roles: [] };
+    const authorization = nonEmpty(req.get('Authorization'));
+    if (authorization) {
+      const token = bearerToken(authorization);
+      try {
+        // A malformed header counts as an invalid token, not as anonymous.
+        if (!token) throw new InvalidTokenError('malformed');
+        const user = await verifier.verify(token);
+        id.userId = user.userId;
+        id.roles = user.roles;
+      } catch (err) {
+        if (!(err instanceof InvalidTokenError)) throw err;
+        const { reason } = err;
+        if (reason === 'keys-unavailable') {
+          logger.warn({ reason, requestId: res.locals['requestId'] }, 'cannot verify tokens');
+          throw new HttpProblem({
+            status: 503,
+            title: 'Service Unavailable',
+            detail: 'Tokens cannot be verified right now; retry later',
+            type: problemType('token-keys-unavailable'),
+          });
+        }
+        logger.info({ reason, requestId: res.locals['requestId'] }, 'token rejected');
+        res.set('WWW-Authenticate', INVALID_TOKEN_CHALLENGE);
+        throw new HttpProblem({
+          status: 401,
+          title: 'Unauthorized',
+          detail: 'The bearer token is invalid or expired',
+          type: problemType('invalid-token'),
+        });
+      }
+    }
+    const forwardedUserId = nonEmpty(req.get(USER_ID_HEADER));
+    if (forwardedUserId && forwardedUserId !== id.userId) {
+      logger.warn(
+        { forwardedUserId, tokenUserId: id.userId, requestId: res.locals['requestId'] },
+        `${USER_ID_HEADER} does not match the token and is ignored`,
+      );
+    }
+    const serviceName =
+      listener === 'internal' ? nonEmpty(req.get(SERVICE_NAME_HEADER)) : undefined;
+    if (serviceName) id.serviceName = serviceName;
+    res.locals['identity'] = id;
+    next();
+  };
+}
+
+export function identity(res: Response): Identity {
+  return (res.locals['identity'] as Identity | undefined) ?? { roles: [] };
+}
+
+function unauthorized(res: Response, detail: string): HttpProblem {
+  res.set('WWW-Authenticate', BEARER_CHALLENGE);
+  return new HttpProblem({
+    status: 401,
+    title: 'Unauthorized',
+    detail,
+    type: problemType('unauthenticated'),
+  });
+}
+
+/** User routes: any valid token. */
+export const requireUser: RequestHandler = (_req, res, next) => {
+  if (!identity(res).userId) throw unauthorized(res, 'A bearer token is required');
+  next();
+};
+
+/** User routes that need one of `allowed` among the roles of the token. */
+export function requireRoles(...allowed: string[]): RequestHandler {
+  return (_req, res, next) => {
+    const { userId, roles } = identity(res);
+    if (!userId) throw unauthorized(res, 'A bearer token is required');
+    if (!allowed.some((role) => roles.includes(role))) {
+      throw new HttpProblem({
+        status: 403,
+        title: 'Forbidden',
+        detail:
+          allowed.length === 1
+            ? `Requires the role: ${allowed[0]}`
+            : `Requires one of the roles: ${allowed.join(', ')}`,
+        type: problemType('forbidden-role'),
+      });
+    }
+    next();
+  };
+}
+
+/** Service-only routes (internal listener): X-Service-Name must be one of `allowed`. */
+export function requireService(...allowed: string[]): RequestHandler {
+  return (_req, res, next) => {
+    const { serviceName } = identity(res);
+    if (!serviceName) {
+      throw new HttpProblem({
+        status: 401,
+        title: 'Unauthorized',
+        detail: `Missing ${SERVICE_NAME_HEADER}`,
+        type: problemType('unauthenticated'),
+      });
+    }
+    if (!allowed.includes(serviceName)) {
+      throw new HttpProblem({
+        status: 403,
+        title: 'Forbidden',
+        detail: `Service ${serviceName} may not call this route`,
+        type: problemType('forbidden-service'),
+      });
+    }
+    next();
+  };
+}
+
+/** Routes open to any identified caller: a user token, or a service name on the internal listener. */
+export const requireCaller: RequestHandler = (_req, res, next) => {
+  const { userId, serviceName } = identity(res);
+  if (!userId && !serviceName) {
+    throw unauthorized(res, 'A bearer token is required');
+  }
+  next();
+};

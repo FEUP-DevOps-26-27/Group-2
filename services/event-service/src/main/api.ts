@@ -13,9 +13,18 @@ import { eventsRoutes } from '../adapters/http/routes/events.routes.js';
 import type { BoundRoute } from '../adapters/http/route.js';
 import { ServiceMetrics } from '../adapters/observability/metrics.js';
 import { BookPlace } from '../application/commands/book-place.js';
+import { CreateEvent } from '../application/commands/create-event.js';
+import { CancelEvent } from '../application/commands/cancel-event.js';
+import { DeleteEvent } from '../application/commands/delete-event.js';
+import { PublishEvent } from '../application/commands/publish-event.js';
+import { PostponeEvent } from '../application/commands/postpone-event.js';
+import { UpdateEvent } from '../application/commands/update-event.js';
 import { BookingFlow } from '../application/booking-flow.js';
 import { IntegrationEventMapper } from '../application/integration-events.js';
 import { FindEvents } from '../application/queries/find-events.js';
+import { GetEventDetails } from '../application/queries/get-event-details.js';
+import { ListMyEvents } from '../application/queries/list-my-events.js';
+import { GetReviewEligibility } from '../application/queries/get-review-eligibility.js';
 import { RequestPlaces } from '../application/queries/request-places.js';
 import { PlaceCopyRefresh } from '../application/place-copy-refresh.js';
 import { loadConfig } from '../config.js';
@@ -84,13 +93,41 @@ const placeCopyRefresh = new PlaceCopyRefresh(places, unitOfWork, metrics, logge
 //      bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow),
 //      getEventDetails = new GetEventDetails(events, tickets, reviews, placeCopyRefresh), ...
 const findEvents = new FindEvents(events);
+const getEventDetails = new GetEventDetails(events, placeCopyRefresh);
+const listMyEvents = new ListMyEvents(events, placeCopyRefresh);
+const createEvent = new CreateEvent(promoters, unitOfWork);
 const requestPlaces = new RequestPlaces(events, places);
+const getReviewEligibility = new GetReviewEligibility(events);
 const bookPlace = new BookPlace(events, unitOfWork, integrationEvents, places, bookingFlow);
-const routes: BoundRoute[] = [...eventsRoutes({ findEvents, requestPlaces, bookPlace })];
-void promoters;
-void tickets;
+const cancelEvent = new CancelEvent(unitOfWork, integrationEvents);
+const deleteEvent = new DeleteEvent(events, unitOfWork, places);
+const publishEvent = new PublishEvent(events, unitOfWork, integrationEvents, places);
+const postponeEvent = new PostponeEvent(events, unitOfWork, integrationEvents, bookingFlow);
+const updateEvent = new UpdateEvent(
+  events,
+  unitOfWork,
+  integrationEvents,
+  places,
+  tickets,
+  bookingFlow,
+);
+const routes: BoundRoute[] = [
+  ...eventsRoutes({
+    getReviewEligibility,
+    findEvents,
+    getEventDetails,
+    listMyEvents,
+    createEvent,
+    requestPlaces,
+    bookPlace,
+    cancelEvent,
+    deleteEvent,
+    publishEvent,
+    postponeEvent,
+    updateEvent,
+  }),
+];
 void reviews;
-void placeCopyRefresh;
 
 const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER, jwksUrl: config.JWT_JWKS_URL });
 

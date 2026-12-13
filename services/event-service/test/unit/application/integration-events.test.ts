@@ -4,6 +4,7 @@ import {
   eventPlaceChangedMessageSchema,
   eventPostponedMessageSchema,
   eventPublishedMessageSchema,
+  eventUpdatedMessageSchema,
 } from '@group2/contracts';
 import { describe, expect, it } from 'vitest';
 import { IntegrationEventMapper } from '../../../src/application/integration-events.js';
@@ -13,6 +14,7 @@ import {
   EventPlaceChanged,
   EventPostponed,
   EventPublished,
+  EventUpdated,
 } from '../../../src/domain/domain-events.js';
 
 const ID = '3f2b8c1e-5d4a-4b6e-9a1c-7e2d9f0a1b2c';
@@ -30,6 +32,15 @@ function single(event: Parameters<IntegrationEventMapper['toOutboxMessages']>[0]
 }
 
 describe('IntegrationEventMapper', () => {
+  it('maps EventUpdated with both current values', () => {
+    const msg = single(new EventUpdated({ eventId: 'e1', title: 'Concert', maxTickets: 80 }));
+    expect(msg).toMatchObject({ type: 'EventUpdated', routingKey: 'EventUpdated' });
+    expect(eventUpdatedMessageSchema.parse(msg.payload)).toMatchObject({
+      type: 'EventUpdated',
+      payload: { eventId: 'e1', title: 'Concert', maxTickets: 80 },
+    });
+  });
+
   it('maps EventPublished with header, routing key and ISO dates', () => {
     const msg = single(
       new EventPublished({

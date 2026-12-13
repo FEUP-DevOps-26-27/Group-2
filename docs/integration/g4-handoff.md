@@ -48,7 +48,7 @@ Planned routes are added to it as they land (B11).
 
 Routes for other services only, not for the frontend and not through the Gateway:
 - `GET /promoters/{promoterId}/tax-id` (Group 3);
-- `GET /events/review-eligibility` (Group 1).
+- `GET /events/review-eligibility` (Group 1): **available**.
 
 ## 3. Events we publish
 
@@ -78,6 +78,10 @@ Routes for other services only, not for the frontend and not through the Gateway
   "payload": { "eventId": "…", "previousPlaceId": "11111111-1111-4111-8111-111111111111", "newPlaceId": "22222222-2222-4222-8222-222222222222", "newReservationId": "…", "placeName": "Lisbon Arena", "city": "Lisbon", "maxTickets": 2000 } }
 ```
 ```json
+{ "messageId": "…", "type": "EventUpdated", "occurredAt": "…", "schemaVersion": 1,
+  "payload": { "eventId": "…", "title": "Porto Jazz Night (new line-up)", "maxTickets": 450 } }
+```
+```json
 { "messageId": "…", "type": "EventCancelled", "occurredAt": "…", "schemaVersion": 1,
   "payload": { "eventId": "…", "reason": "Artist unavailable", "reservationId": "…" } }
 ```
@@ -86,7 +90,7 @@ Routes for other services only, not for the frontend and not through the Gateway
   "payload": { "eventId": "…", "placeId": "11111111-1111-4111-8111-111111111111", "completedAt": "2027-01-20T23:30:00.000Z" } }
 ```
 
-`EventUpdated` (`{ eventId, title, maxTickets }`) is agreed with Group 3 and will be published with #7.
+`EventUpdated` (agreed with Group 3) is published when a PUBLISHED event changes its title or `maxTickets` without a change of place. It always carries both current values, not only the field that changed.
 
 ## 4. Demo accounts (B9)
 

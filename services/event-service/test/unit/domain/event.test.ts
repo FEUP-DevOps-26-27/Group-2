@@ -5,6 +5,7 @@ import {
   EventPlaceChanged,
   EventPostponed,
   EventPublished,
+  EventUpdated,
 } from '../../../src/domain/domain-events.js';
 import {
   CapacityExceededError,
@@ -205,6 +206,13 @@ describe('publish (publishEvent)', () => {
   it('only publishes a DRAFT', () => {
     expect(() => published().publish(VENUE, NOW)).toThrow(InvalidEventStateError);
   });
+
+  it('checkPublish checks the same preconditions without a venue', () => {
+    expect(() => booked().checkPublish(NOW)).not.toThrow();
+    expect(() => draft().checkPublish(NOW)).toThrow(NoPlaceBookedError);
+    expect(() => booked().checkPublish(START)).toThrow(EventAlreadyStartedError);
+    expect(() => published().checkPublish(NOW)).toThrow(InvalidEventStateError);
+  });
 });
 
 describe('changeDetails (updateEvent)', () => {
@@ -307,6 +315,58 @@ describe('changeDetails (updateEvent)', () => {
     for (const status of ['COMPLETED', 'CANCELLED'] as const) {
       expect(() => inStatus(status).checkEdit(edit(), {})).toThrow(InvalidEventStateError);
     }
+  });
+
+  it('assertCanBeUpdated allows DRAFT and PUBLISHED only', () => {
+    expect(() => draft().assertCanBeUpdated()).not.toThrow();
+    expect(() => published().assertCanBeUpdated()).not.toThrow();
+    for (const status of ['COMPLETED', 'CANCELLED'] as const) {
+      expect(() => inStatus(status).assertCanBeUpdated()).toThrow(InvalidEventStateError);
+    }
+  });
+
+  it('records EventUpdated with both current values when a PUBLISHED event changes title', () => {
+    const e = published();
+    e.changeDetails(edit({ title: 'Concert (moved)' }), {});
+    const recorded = e.pullDomainEvents();
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toBeInstanceOf(EventUpdated);
+    expect(recorded[0]).toMatchObject({
+      type: 'EventUpdated',
+      eventId: 'event-1',
+      title: 'Concert (moved)',
+      maxTickets: 100,
+    });
+  });
+
+  it('records EventUpdated when a PUBLISHED event changes maxTickets', () => {
+    const e = published();
+    e.changeDetails(edit({ maxTickets: 200 }), { placeCapacity: 500 });
+    expect(e.pullDomainEvents()).toMatchObject([
+      { type: 'EventUpdated', title: 'Concert', maxTickets: 200 },
+    ]);
+  });
+
+  it('records nothing when a PUBLISHED event changes neither title nor maxTickets', () => {
+    const e = published();
+    e.changeDetails(edit({ description: 'Other text', category: 'THEATER', minAge: 18 }), {});
+    expect(e.pullDomainEvents()).toEqual([]);
+  });
+
+  it('records only EventPlaceChanged when the place changes too', () => {
+    const e = published();
+    e.changeDetails(
+      edit({ title: 'New', placeId: 'venue-2' }),
+      { placeCapacity: 1000, ticketsSold: 0 },
+      PlaceBooking.forVenue(BIG_VENUE, 'booking-2'),
+    );
+    expect(e.pullDomainEvents().map((d) => d.type)).toEqual(['EventPlaceChanged']);
+  });
+
+  it('does not announce title changes of a DRAFT', () => {
+    const e = draft();
+    e.changeDetails(edit({ title: 'New' }), {});
+    expect(e.pullDomainEvents()).toEqual([]);
   });
 });
 
