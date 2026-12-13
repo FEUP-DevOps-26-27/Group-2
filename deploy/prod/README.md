@@ -4,6 +4,13 @@ Our subsystem runs on one AWS EC2 instance (Free plan account, region `eu-north-
 with Docker Compose. Caddy serves it over HTTPS at `https://<G2_DOMAIN>`, the base URL Group 4's Gateway
 forwards to (`g2Url`). Group 4 provides the broker (Amazon MQ) and the tokens (Users).
 
+**Why a VM with Compose.** The event worker (outbox relay, BookingCancelled consumer, "Event Ends" job) must
+run all the time, and Group 4 expects one base URL for both services. Free plans of PaaS hosts (Render,
+Railway, Koyeb) sleep idle services (the first request after a pause would exceed the Gateway's 30 s
+timeout), charge for background workers, or expire free databases. One instance runs the same Compose setup
+as locally, always on, with the data in named volumes; it is paid from the AWS Free plan credits (about
+$13/month for `t3.micro`, 20 GB and a public IPv4), and the account cannot be charged beyond them.
+
 | File                           | What                                                                    |
 | ------------------------------ | ----------------------------------------------------------------------- |
 | `compose.yaml`                 | the services, their databases, the edge and Caddy; only 80 and 443 open |
