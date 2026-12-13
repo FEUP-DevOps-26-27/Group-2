@@ -97,8 +97,12 @@ export class InMemoryEvents implements EventRepository {
   findEndedPublished(): never {
     throw new Error('not used');
   }
-  hasCompletedEventAt(): never {
-    throw new Error('not used');
+  hasCompletedEventAt(promoterId: string, placeId: string): Promise<boolean> {
+    return Promise.resolve(
+      [...this.rows.values()].some(
+        (r) => r.promoterId === promoterId && r.placeId === placeId && r.status === 'COMPLETED',
+      ),
+    );
   }
 
   has(eventId: string): boolean {
