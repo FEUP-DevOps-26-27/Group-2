@@ -85,7 +85,12 @@ jobs:
 
       # Only committed files; deploy/prod/.env on the instance is not in the archive, so it is kept.
       - name: Send the code
-        run: git archive --format=tar HEAD | $SSH 'mkdir -p group2 && tar -x -C group2'
+        run: |
+          git archive --format=tar HEAD | $SSH 'mkdir -p group2 && tar -x -C group2'
+          # tar only adds and overwrites: a file deleted from the repo would stay on the instance and still be
+          # compiled into the image. Remove from the code folders every file that is no longer tracked.
+          git ls-files services packages mocks | $SSH 'cd group2 && sort > /tmp/g2-tracked &&
+            find services packages mocks -type f | sort | comm -23 - /tmp/g2-tracked | xargs -r -d "\n" rm -fv --'
 
       # One service at a time: building in parallel does not fit in the instance's 1 GB of memory, and
       # COMPOSE_PARALLEL_LIMIT is ignored when Compose builds with Bake (buildx). Services without a build
