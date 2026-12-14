@@ -10,6 +10,7 @@ describe('loadConfig', () => {
       LOG_LEVEL: 'info',
       DATABASE_URL: 'postgres://x',
       JWT_ISSUER: 'http://mocks:4000/users',
+      BILLING_SERVICE_NAME: 'tickets',
     });
   });
 
@@ -18,6 +19,16 @@ describe('loadConfig', () => {
     expect(cfg.PORT).toBe(8080);
     expect(cfg.NODE_ENV).toBe('production');
     expect(cfg.DATABASE_URL).toBe('postgres://x');
+  });
+
+  it('reads JWT_JWKS_URL (empty counts as unset) and the billing service name', () => {
+    const base = { DATABASE_URL: 'postgres://x' };
+    expect(loadConfig({ ...base, JWT_JWKS_URL: '' }).JWT_JWKS_URL).toBeUndefined();
+    expect(
+      loadConfig({ ...base, JWT_JWKS_URL: 'http://gateway:8080/.well-known/jwks.json' })
+        .JWT_JWKS_URL,
+    ).toBe('http://gateway:8080/.well-known/jwks.json');
+    expect(loadConfig(base).BILLING_SERVICE_NAME).toBe('tickets');
   });
 
   it('throws listing invalid variables', () => {

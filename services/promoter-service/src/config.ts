@@ -7,6 +7,11 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.string().min(1),
   JWT_ISSUER: z.string().url().default('http://mocks:4000/users'),
+  // Where to fetch the signing keys when the issuer URL is not reachable from here (e.g. Group 4's
+  // Gateway from inside Docker). Unset: `${JWT_ISSUER}/.well-known/jwks.json` (empty counts as unset).
+  JWT_JWKS_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  // X-Service-Name of Group 3's billing service, the only service that may read a tax ID (design doc Q6).
+  BILLING_SERVICE_NAME: z.string().min(1).default('tickets'),
 });
 
 export type Config = z.infer<typeof envSchema>;

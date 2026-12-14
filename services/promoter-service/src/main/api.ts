@@ -8,7 +8,7 @@ import { createApp } from '../adapters/http/app.js';
 
 import { ServiceMetrics } from '../adapters/observability/metrics.js';
 
-import { createPromotersRouter } from '../adapters/http/promoters-router.js';
+import { promotersRoutes } from '../adapters/http/routes/promoters.routes.js';
 
 import { RegisterPromoter } from '../application/commands/register-promoter.js';
 import { UpdatePromoterProfile } from '../application/commands/update-promoter-profile.js';
@@ -28,26 +28,21 @@ const promoterRepository = new PrismaPromoterRepository(prisma);
 const registerPromoter = new RegisterPromoter(promoterRepository);
 const updatePromoterProfile = new UpdatePromoterProfile(promoterRepository);
 const getPromoterProfile = new GetPromoterProfile(promoterRepository);
-const getTaxId = new GetTaxId(promoterRepository);
+const getTaxId = new GetTaxId(promoterRepository, config.BILLING_SERVICE_NAME);
 
-const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER });
+const verifier = createJwtVerifier({ issuer: config.JWT_ISSUER, jwksUrl: config.JWT_JWKS_URL });
 
 const appDeps = {
   logger,
   readinessChecks: [databaseReadinessCheck(prisma)],
   verifier,
   metrics,
-  registerRoutes: (expressApp: import('express').Express) => {
-    expressApp.use(
-      '/promoters',
-      createPromotersRouter({
-        registerPromoter,
-        updatePromoterProfile,
-        getPromoterProfile,
-        getTaxId,
-      }),
-    );
-  },
+  routes: promotersRoutes({
+    registerPromoter,
+    updatePromoterProfile,
+    getPromoterProfile,
+    getTaxId,
+  }),
 };
 
 const publicServer = createApp({ ...appDeps, listener: 'public' }).listen(config.PORT, () => {

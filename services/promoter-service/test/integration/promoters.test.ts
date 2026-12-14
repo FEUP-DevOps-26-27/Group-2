@@ -5,7 +5,7 @@ import { createTestIssuer, type TestIssuer } from '@group2/auth/testing';
 import type { PromoterRepository } from '../../src/application/ports/promoter-repository.js';
 import type { Promoter } from '../../src/domain/promoter.js';
 import { createApp } from '../../src/adapters/http/app.js';
-import { createPromotersRouter } from '../../src/adapters/http/promoters-router.js';
+import { promotersRoutes } from '../../src/adapters/http/routes/promoters.routes.js';
 import { RegisterPromoter } from '../../src/application/commands/register-promoter.js';
 import { UpdatePromoterProfile } from '../../src/application/commands/update-promoter-profile.js';
 import { GetPromoterProfile } from '../../src/application/queries/get-promoter-profile.js';
@@ -41,23 +41,18 @@ function buildTestApp(listener: 'public' | 'internal' = 'public') {
   const registerPromoter = new RegisterPromoter(promoterRepository);
   const updatePromoterProfile = new UpdatePromoterProfile(promoterRepository);
   const getPromoterProfile = new GetPromoterProfile(promoterRepository);
-  const getTaxId = new GetTaxId(promoterRepository);
+  const getTaxId = new GetTaxId(promoterRepository, 'tickets');
 
   return createApp({
     logger,
     verifier,
     listener,
-    registerRoutes: (app) => {
-      app.use(
-        '/promoters',
-        createPromotersRouter({
-          registerPromoter,
-          updatePromoterProfile,
-          getPromoterProfile,
-          getTaxId,
-        }),
-      );
-    },
+    routes: promotersRoutes({
+      registerPromoter,
+      updatePromoterProfile,
+      getPromoterProfile,
+      getTaxId,
+    }),
   });
 }
 
@@ -139,6 +134,47 @@ describe('POST /promoters', () => {
       title: 'Conflict',
       instance: '/promoters',
     });
+  });
+
+  it("returns 200 to Group 3's billing service on the internal listener", async () => {
+    const app = buildTestApp('internal');
+    await request(app)
+      .post('/promoters')
+      .set('Authorization', `Bearer ${await issuer.sign({ sub: 'user-123' })}`)
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'tickets');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ taxId: '123456789' });
+  });
+
+  it('returns 403 to any other service', async () => {
+    const app = buildTestApp('internal');
+    await request(app)
+      .post('/promoters')
+      .set('Authorization', `Bearer ${await issuer.sign({ sub: 'user-123' })}`)
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'events');
+
+    expect(res.status).toBe(403);
+  });
+
+  it('ignores X-Service-Name on the public listener (401)', async () => {
+    const app = buildTestApp('public');
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'tickets');
+
+    expect(res.status).toBe(401);
   });
 
   it('returns 401 problem+json when X-User-Id header is missing', async () => {
@@ -269,6 +305,47 @@ describe('PUT /promoters/me', () => {
       title: 'Conflict',
       instance: '/promoters/me',
     });
+  });
+
+  it("returns 200 to Group 3's billing service on the internal listener", async () => {
+    const app = buildTestApp('internal');
+    await request(app)
+      .post('/promoters')
+      .set('Authorization', `Bearer ${await issuer.sign({ sub: 'user-123' })}`)
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'tickets');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ taxId: '123456789' });
+  });
+
+  it('returns 403 to any other service', async () => {
+    const app = buildTestApp('internal');
+    await request(app)
+      .post('/promoters')
+      .set('Authorization', `Bearer ${await issuer.sign({ sub: 'user-123' })}`)
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'events');
+
+    expect(res.status).toBe(403);
+  });
+
+  it('ignores X-Service-Name on the public listener (401)', async () => {
+    const app = buildTestApp('public');
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'tickets');
+
+    expect(res.status).toBe(401);
   });
 
   it('returns 401 problem+json when X-User-Id header is missing', async () => {
@@ -402,6 +479,47 @@ describe('GET /promoters/:promoterId/tax-id', () => {
       title: 'Not Found',
       instance: '/promoters/user-123/tax-id',
     });
+  });
+
+  it("returns 200 to Group 3's billing service on the internal listener", async () => {
+    const app = buildTestApp('internal');
+    await request(app)
+      .post('/promoters')
+      .set('Authorization', `Bearer ${await issuer.sign({ sub: 'user-123' })}`)
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'tickets');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ taxId: '123456789' });
+  });
+
+  it('returns 403 to any other service', async () => {
+    const app = buildTestApp('internal');
+    await request(app)
+      .post('/promoters')
+      .set('Authorization', `Bearer ${await issuer.sign({ sub: 'user-123' })}`)
+      .send({ taxId: '123456789', contactEmail: 'promoter@example.com' })
+      .expect(201);
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'events');
+
+    expect(res.status).toBe(403);
+  });
+
+  it('ignores X-Service-Name on the public listener (401)', async () => {
+    const app = buildTestApp('public');
+
+    const res = await request(app)
+      .get('/promoters/user-123/tax-id')
+      .set('X-Service-Name', 'tickets');
+
+    expect(res.status).toBe(401);
   });
 
   it('returns 401 problem+json when X-User-Id header is missing', async () => {

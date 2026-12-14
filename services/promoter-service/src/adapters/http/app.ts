@@ -4,6 +4,8 @@ import type { Logger } from '../../shared/logger.js';
 
 import type { ServiceMetrics } from '../observability/metrics.js';
 
+import type { BoundRoute } from './route.js';
+
 import { buildOpenApiDocument } from './openapi-document.js';
 
 import { apiRoutes, PROMOTER_SERVICE_API_INFO } from './routes/index.js';
@@ -27,7 +29,9 @@ export interface AppDeps {
   listener?: Listener;
   /** When given, every request is recorded and `GET /metrics` is served. */
   metrics?: ServiceMetrics;
-  /** Extension point: mount feature routers here (called before the 404/error handlers). */
+  /** Feature routes, each a documented definition bound to its handler (so /openapi.json matches). */
+  routes?: BoundRoute[];
+  /** Extra plain routes, for tests only (mounted before the 404/error handlers). */
   registerRoutes?: (app: Express) => void;
 }
 
@@ -38,6 +42,7 @@ export function createApp(deps: AppDeps): Express {
     verifier = rejectAllTokens,
     listener = 'public',
     metrics,
+    routes = [],
     registerRoutes,
   } = deps;
   const app = express();
@@ -99,7 +104,9 @@ export function createApp(deps: AppDeps): Express {
     res.json(openApiDocument);
   });
 
-  // Mount feature routers here (e.g. app.use('/promoters', promotersRouter)).
+  for (const { definition, handler } of routes) {
+    app[definition.method](definition.path, ...handler);
+  }
   registerRoutes?.(app);
 
   app.use(notFoundHandler);
