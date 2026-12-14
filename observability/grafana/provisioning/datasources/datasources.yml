@@ -29,5 +29,9 @@ datasources:
       tracesToLogsV2:
         datasourceUid: loki
         filterByTraceID: true
+        # A request's log line is written when the response ends, and Docker stamps it a few ms later:
+        # after the span ends. Without a margin the span's own [start, end] never contains its logs.
+        spanStartTimeShift: '-1m'
+        spanEndTimeShift: '1m'
         customQuery: true
         query: '{service=~"event-api|event-worker"} |= "$${__trace.traceId}"'
