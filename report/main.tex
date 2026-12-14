@@ -203,25 +203,23 @@ operation can bypass a rule (ADR~0002). Each command and query is one file under
 or a query. The user is always the id forwarded by the Gateway; commands never take a promoter id as a
 parameter, so a user cannot act on behalf of another promoter. \emph{Owner} means that
 \code{event.promoterId} equals that id.
-\todo{\emph{Impl.}\ is a drafting aid: remove the column before submitting. Every operation listed must be
-implemented (grading item ``Operations work'').}
 
 \begin{table}[!htb]
 \centering\small
 \caption{Promoter service operations.}\label{tab:ops-promoter}
-\begin{tabularx}{\textwidth}{@{}P{5.2cm} L c@{}}
+\begin{tabularx}{\textwidth}{@{}P{5.2cm} L@{}}
 \toprule
-Operation & Rule & Impl. \\
+Operation & Rule \\
 \midrule
-\multicolumn{3}{@{}l}{\emph{Commands}} \\
+\multicolumn{2}{@{}l}{\emph{Commands}} \\
 \code{registerPromoter(taxId, contactEmail)} & Authenticated user who is not yet a promoter; valid,
-unregistered tax ID. & \pending \\
+unregistered tax ID. \\
 \code{updatePromoterProfile(taxId, contactEmail)} & The user is a promoter; a new tax ID must be valid and
-unregistered. & \pending \\
+unregistered. \\
 \midrule
-\multicolumn{3}{@{}l}{\emph{Queries}} \\
-\code{getPromoterProfile(promoterId)} & Returns the contact email; 404 if unknown. & \pending \\
-\code{getTaxId(promoterId)} & Caller is the promoter or the Tickets service; 403 otherwise. & \pending \\
+\multicolumn{2}{@{}l}{\emph{Queries}} \\
+\code{getPromoterProfile(promoterId)} & Returns the contact email; 404 if unknown. \\
+\code{getTaxId(promoterId)} & Caller is the promoter or the Tickets service; 403 otherwise. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -279,8 +277,8 @@ aggregate (\repo{services/event-service/src/domain/event-lifecycle.ts}).
 
 \paragraph{Database per service.} Each service owns a PostgreSQL database (\code{promoter-db} and
 \code{event-db} in \repo{docker-compose.yml}); no service reads another's tables. Schemas and migrations are
-managed with Prisma inside each service.
-\todo{The promoter service has no Prisma schema yet.}
+managed with Prisma inside each service (\repo{services/promoter-service/prisma/schema.prisma},
+\repo{services/event-service/prisma/schema.prisma}).
 
 \paragraph{Data owned by other services.} Table~\ref{tab:foreign-data} says how each piece is obtained.
 
@@ -293,7 +291,7 @@ Data & Owner & How and why \\
 \midrule
 Place name and city & Places & \textbf{Local copy} stored on the event when the place is booked, because the
 public catalogue must show them without calling Places. Places publishes no message when a venue changes, so
-the copy is taken over REST (\code{GET /venues/{venueId}}) on booking, and refreshed on publication and owner reads \todo{publishEvent and the owner reads (\#14, \#16) are not implemented yet}. If
+the copy is taken over REST (\code{GET /venues/{venueId}}) on booking, and refreshed on publication and owner reads. If
 Places is down the stored copy is used (fallback, Section~\ref{sec:fallback}). \\
 Venue capacity & Places & \textbf{Read at request time} (\code{GET /venues/{venueId}}) before every booking,
 because the capacity rule must use the current value. \\
@@ -600,8 +598,10 @@ at all: they always show the stored copy.
 
 \paragraph{Demo.} Stop or fail Places, then read \code{GET /events/{id}} as the owner: 200 with the stored
 place, a warning in the logs, and the Grafana panel \emph{Fallbacks (last 5 min)} goes up.
-\todo{\code{PlaceCopyRefresh} is wired in \code{main/api.ts} but no route calls it yet: \code{getEventDetails}
-(owner) and \code{listMyEvents} will (issues \#14 and \#16). The demo depends on them.}
+The owner reads call \code{PlaceCopyRefresh}
+(\repo{services/event-service/src/application/place-copy-refresh.ts}): \code{getEventDetails} for the owner
+(\repo{services/event-service/src/application/queries/get-event-details.ts}) and \code{listMyEvents}
+(\repo{services/event-service/src/application/queries/list-my-events.ts}).
 
 % ===== 03-observability =====
 \section{Observability patterns}\label{sec:observability}
@@ -768,7 +768,10 @@ then dead-lettered (ADR~0008). Exchanges, keys and queues are in Table~\ref{tab:
 
 \paragraph{Demo.} With the mocks: trigger a \code{BookingCancelled} from the Places mock and show the event
 service cancelling the event and writing \code{EventCancelled}.
-\todo{With the real groups: an event we publish consumed by Tickets or Reviews, or the \code{BookingCancelled}
+With the real Places of Group~5 (Section~\ref{sec:integration}, steps 5--7 of the scenario): the venue manager
+cancels the booking at Places, which publishes \code{BookingCancelled}; our worker consumes it from
+\code{g2.event-service.booking-cancelled}, cancels the event and publishes \code{EventCancelled}, which Places
+consumes in turn.
 of Places consumed by us.}
 
 % ===========================================================================
@@ -804,17 +807,56 @@ per member.}
 \section{Integration}\label{sec:integration}
 
 \subsection{End-to-end scenario}
-\todo{One user scenario across our subsystem and at least one other group, as a numbered sequence of calls and
-events, run against the real services. Candidate: a promoter creates an event, requests places and books one
-(Places), publishes it (\code{EventPublished} $\rightarrow$ Tickets opens sales), a user buys a ticket
-(Tickets), the event ends (\code{EventCompleted} $\rightarrow$ Reviews opens reviews) and the user reviews it.}
+The scenario crosses our subsystem and Group~5's Places, the real service built from their repository at a
+pinned commit, not a mock. Every request goes through Group~4's Gateway with a token from Group~4's Users
+service, and every message goes through Group~4's broker. Script: \repo{deploy/integration/e2e-scenario.sh},
+run with \shell{cd deploy/integration \&\& docker compose up -d --build --wait \&\& bash e2e-scenario.sh}
+Each step prints the call, the status and the evidence, and the run stops at the first unexpected status.
+\begin{enumerate}
+  \setcounter{enumi}{-1}
+  \item \textbf{Setup.} Two Group~4 accounts log in, one with the role \code{promoter} and one with
+        \code{venue-manager}; the script prints the roles each token carries. The venue manager creates a venue
+        at Places (\code{POST /venues}, Group~5); the promoter registers with us (\code{POST /promoters}).
+  \item \textbf{createEvent} (\code{POST /events}): the event service checks the promoter with a sync call to
+        the promoter service. The event is a DRAFT.
+  \item \textbf{requestPlaces} (\code{GET /events/{id}/places?city=Porto}): sync call to Places
+        \code{GET /venues}; the new venue is offered.
+  \item \textbf{bookPlace} (\code{PUT /events/{id}/place}): sync call to Places \code{POST /bookings}; the
+        place name and city are copied onto the event.
+  \item \textbf{publishEvent} (\code{POST /events/{id}/publish}): \code{EventPublished} on exchange
+        \code{events}, routing key \code{EventPublished}.
+  \item The venue manager cancels the booking at Places
+        (\code{DELETE /venues/{venueId}/bookings/{bookingId}}, Group~5): Places publishes
+        \code{BookingCancelled} on exchange \code{places}.
+  \item Our worker consumes it (queue \code{g2.event-service.booking-cancelled}) and cancels the event:
+        \code{GET /events/{id}} answers \code{CANCELLED}.
+  \item \textbf{Evidence on both sides of the broker}: the \code{messageId} Places logged as published is the
+        one our worker logged as handled; our outbox shows \code{EventPublished} and \code{EventCancelled} as
+        published; Places logs that it consumed our \code{EventCancelled}.
+\end{enumerate}
 
 \subsection{Shared infrastructure}
-\todo{Requests through the Gateway with a token issued by the Users service; events on the shared broker.}
+\paragraph{Gateway and tokens.} Requests reach our services through Group~4's Gateway, which routes
+\code{/events}, \code{/me} and \code{/promoters} to our edge proxy. The tokens are issued by Group~4's Users
+service (\code{POST /users/login}); each of our services verifies them itself against the issuer's JWKS
+(ADR~0010, Section~\ref{sec:security}). Inside Docker the keys are fetched from the Gateway
+(\code{JWT_JWKS_URL}), because the issuer URL in the token is not reachable from the containers.
+\paragraph{Broker.} Messages go through Group~4's RabbitMQ. Our services connect as \code{g2-events} and use
+only names with the \code{g2.} prefix. The exchanges are declared by Group~4's broker definitions, not by our
+services; \repo{deploy/rabbitmq} holds a pinned copy, so our local broker matches the shared one.
 
 \subsection{Integrated deployment}
-\todo{The shared configuration (combined Compose file or Kubernetes manifests) that starts our subsystem with
-the ones it depends on.}
+One configuration starts our subsystem together with the ones it depends on:
+\repo{deploy/integration/compose.yaml}. It includes one block per group (\repo{deploy/integration/blocks}):
+\begin{itemize}
+  \item \code{g4.yaml}: Group~4's Gateway, Users and broker, from their repository at a pinned commit;
+  \item \code{g2.yaml}: our services, databases, migrations and edge proxy (\repo{deploy/compose.g2.yaml});
+  \item \code{g5.yaml}: Group~5's Places, built from their repository at a pinned commit;
+  \item \code{g1.yaml}, \code{g3.yaml}: Reviews and Tickets, still our mocks, because those groups publish no
+        image or includable Compose file yet.
+\end{itemize}
+To change a group's version, or to swap a mock for the real service, only that group's block is edited. What
+each block still waits for is listed in \repo{docs/integration/blockers.md}.
 
 \appendix
 % ===== 90-adrs =====
