@@ -495,8 +495,9 @@ accepted only on the internal listener, which is never published; service-only r
 public one. \\
 A role is revoked while a token is still valid. & Accepted risk: at most the token lifetime (1\,h, set by
 Group~4). \\
-Databases or the broker reached from outside. & Only the public API ports are published in the deployment;
-databases and the internal listener stay on the private network. \\
+Databases or the broker reached from outside. & In production only Caddy publishes ports (80 and 443, HTTPS
+only), and the firewall opens only 22, 80 and 443 with key-only SSH; databases, metrics and the internal
+listener stay on the private network (Section~\ref{sec:deployment}). \\
 A user acts on someone else's event. & The promoter id is never taken from the request; the aggregate checks
 the owner (Section~\ref{sec:services}). \\
 Internals leak in error responses. & 500 responses carry no error details in production; errors are
@@ -740,7 +741,7 @@ default rules and no allowlist: \code{.env.example} holds only local development
 The \code{secrets} job of every CI run on \code{main} is green: \repolink{actions/workflows/ci.yml?query=branch\%3Amain}{CI runs on main}.
 
 % ===========================================================================
-\subsection{Containers and deployment}
+\subsection{Containers and deployment}\label{sec:deployment}
 
 Each service has a multi-stage Dockerfile built from the repository root
 (\repo{services/event-service/Dockerfile}, \repo{services/promoter-service/Dockerfile}); the image runs as the
@@ -751,7 +752,35 @@ It runs \code{promoter-api}, \code{promoter-db}, \code{event-api}, \code{event-w
 \code{event-migrate}, a one-shot job that applies the database migrations before the API and the worker start;
 the broker; and the mocks of Reviews, Tickets and Places. Database data lives in the named volumes
 \code{promoter-db-data} and \code{event-db-data}, so it survives \code{docker compose down} and \code{up}.
-\todo{Deployment target and how it is run (required by 2026-12-16).}
+
+\paragraph{Production.} The subsystem runs at \url{https://51-21-190-127.sslip.io} on one AWS EC2 virtual
+machine (\code{t3.micro}, Ubuntu 24.04, region \code{eu-north-1}) with Docker Compose
+(\repo{deploy/prod/compose.yaml}). Caddy is the only container with published ports (80 and 443): it gets a
+Let's Encrypt certificate for the domain, redirects HTTP to HTTPS and forwards to the same nginx edge used
+locally, which routes \code{/promoters} to the promoter service and the other paths to the event service, so both
+services share one base URL. The internal listeners, the databases and the metrics are not reachable from
+outside; the instance's firewall opens only ports 22, 80 and 443, and SSH accepts keys only. The production
+file has no broker and no mocks: the worker connects to Group~4's shared broker (Amazon MQ, AMQPS), tokens are
+verified against Group~4's JWKS, and the other groups' services are reached at their public URLs.
+\paragraph{Why a virtual machine.} The worker must run all the time (outbox relay, \code{BookingCancelled}
+consumer, the job that ends events), and the databases must keep their data. Free PaaS tiers sleep idle
+services or do not offer always-on background workers and persistent databases, and two separate hosts would give
+the two services two base URLs. One machine running the same Compose setup as development avoids all three,
+for about \$13 a month taken from the AWS free credits.
+\paragraph{Configuration and secrets.} The production values (database password, broker credentials, the
+other groups' URLs) live only in \code{deploy/prod/.env} on the instance (mode 600). The committed
+\repo{deploy/prod/.env.example} lists them empty, and the Compose file refuses to start if a required one is
+missing. The SSH key and the instance's host key are GitHub Actions secrets.
+\paragraph{Continuous deployment.} \repo{.github/workflows/deploy.yml} has two jobs. On a pull request that
+changes the deployment files, \code{check} validates the Compose file and the Caddyfile. After every green CI run
+on \code{main} (or by hand), \code{deploy} copies the commit to the instance over SSH with the host key
+pinned, removes the files deleted from the repository, builds the images, restarts the containers and waits
+for their health checks, then calls the public URL. Deploys run one at a time.
+\paragraph{Fitting in 1\,GB.} The first deploys froze the instance: Compose built all the images at once, and four
+\code{npm ci} in parallel did not fit in its memory. The workflow now builds one service at a time and keeps the
+build cache (capped at 6\,GB of the 20\,GB disk), so a deploy that does not change the dependencies reinstalls
+nothing and only compiles.
+Setup and operation are in \repo{deploy/prod/README.md}.
 
 % ===========================================================================
 \subsection{Asynchronous messaging}\label{sec:messaging}
@@ -788,7 +817,11 @@ consumes in turn.
   \item \textbf{secrets}: gitleaks over the full git history (every commit, not only the change), blocking.
   \item \textbf{docker-build}: builds the image of every folder with a Dockerfile (both services and the
         mocks), after \code{quality} passes.
+  \item \textbf{publish}: on \code{main} only, pushes the images to the GitHub Container Registry, tagged
+        \code{main} and \code{sha-<commit>}, for the other groups' Compose files (\repo{deploy/compose.g2.yaml}).
 \end{itemize}
+Continuous deployment is a separate workflow, run after every green CI run on \code{main}
+(Section~\ref{sec:deployment}).
 \paragraph{A run that failed the gate.}
 \href{https://github.com/FEUP-DevOps-26-27/Group-2/actions/runs/48771889166}{Run 48771889166} (pull request
 \#45) failed the coverage gate: the first commit added the shared JWT package \repo{packages/auth} with a single
@@ -843,6 +876,10 @@ Each step prints the call, the status and the evidence, and the run stops at the
 service (\code{POST /users/login}); each of our services verifies them itself against the issuer's JWKS
 (ADR~0010, Section~\ref{sec:security}). Inside Docker the keys are fetched from the Gateway
 (\code{JWT_JWKS_URL}), because the issuer URL in the token is not reachable from the containers.
+In production, Group~4's Gateway forwards our routes to \url{https://51-21-190-127.sslip.io}. Checked with
+tokens from their Users service: \code{GET /events} through the Gateway answers 200 from our service; a
+promoter token registers a promoter (201) and creates, lists and deletes an event (201, 200, 204); a client
+token is refused on promoter routes (403); a token with a broken signature gets 401.
 \paragraph{Broker.} Messages go through Group~4's RabbitMQ. Our services connect as \code{g2-events} and use
 only names with the \code{g2.} prefix. The exchanges are declared by Group~4's broker definitions, not by our
 services; \repo{deploy/rabbitmq} holds a pinned copy, so our local broker matches the shared one.
@@ -859,6 +896,9 @@ One configuration starts our subsystem together with the ones it depends on:
 \end{itemize}
 To change a group's version, or to swap a mock for the real service, only that group's block is edited. What
 each block still waits for is listed in \repo{docs/integration/blockers.md}.
+\paragraph{Hosted.} The production deployment (Section~\ref{sec:deployment}) uses the other groups' running
+services instead of copies: Group~4's Gateway, Users keys and broker, and Group~1's Reviews. Places (Group~5)
+and Tickets (Group~3) are connected by setting their URLs in the instance's \code{.env} once they are deployed.
 
 \appendix
 % ===== 90-adrs =====
