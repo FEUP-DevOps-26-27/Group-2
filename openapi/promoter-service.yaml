@@ -231,14 +231,8 @@ paths:
                 properties:
                   promoterId:
                     type: string
-                  taxId:
-                    type: string
-                  contactEmail:
-                    type: string
                 required:
                   - promoterId
-                  - taxId
-                  - contactEmail
                 additionalProperties: false
         "400":
           description: The request is invalid.
@@ -251,6 +245,15 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "401":
           description: The bearer token is missing or invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: The user is already a promoter, or the tax ID is registered
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
@@ -331,6 +334,24 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "403":
+          description: The user is not a promoter
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: The tax ID is registered by another promoter
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "500":
           description: Unexpected error.
           headers:
@@ -391,6 +412,15 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "404":
+          description: No promoter with this id
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "500":
           description: Unexpected error.
           headers:
@@ -403,7 +433,7 @@ paths:
   /promoters/{promoterId}/tax-id:
     get:
       operationId: getTaxId
-      summary: Get a promoter tax ID (owner or internal service)
+      summary: Get a promoter tax ID (the promoter's own user, or Group 3's billing service)
       tags:
         - Promoters
       security:
@@ -444,6 +474,24 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "401":
           description: The bearer token is missing or invalid.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: The caller is neither the promoter nor the billing service
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: No promoter with this id
           headers:
             X-Request-Id:
               $ref: "#/components/headers/RequestId"
