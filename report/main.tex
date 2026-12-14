@@ -227,36 +227,34 @@ unregistered. \\
 \begin{table}[!htb]
 \centering\small
 \caption{Event service operations.}\label{tab:ops-event}
-\begin{tabularx}{\textwidth}{@{}P{5.2cm} L c@{}}
+\begin{tabularx}{\textwidth}{@{}P{5.2cm} L@{}}
 \toprule
-Operation & Rule & Impl. \\
+Operation & Rule \\
 \midrule
-\multicolumn{3}{@{}l}{\emph{Commands}} \\
+\multicolumn{2}{@{}l}{\emph{Commands}} \\
 \code{createEvent} & The user is a promoter; valid category, dates in the future, \code{maxTickets} $> 0$.
-Creates a DRAFT. & \pending \\
+Creates a DRAFT. \\
 \code{updateEvent} & Owner; DRAFT or PUBLISHED; \code{maxTickets} $\le$ capacity and, if PUBLISHED, $\ge$
-tickets sold. & \pending \\
-\code{deleteEvent} & Owner; DRAFT; cancels the booking with Places if there is one. & \pending \\
+tickets sold. \\
+\code{deleteEvent} & Owner; DRAFT; cancels the booking with Places if there is one. \\
 \code{bookPlace(eventId, placeId)} & Owner; DRAFT; venue capacity $\ge$ \code{maxTickets}; Places accepts the
-booking. Replaces a previous booking (Rebooking). & \done \\
-\code{publishEvent} & Owner; DRAFT with a booked place; emits \code{EventPublished}. & \pending \\
-\code{postponeEvent} & Owner; PUBLISHED; rebooks if the booked days change; emits \code{EventPostponed}. &
-\pending \\
-\code{cancelEvent} & Owner; PUBLISHED; emits \code{EventCancelled}. & \pending \\
-\code{completeEvent} & Run by the \emph{Event Ends} job; PUBLISHED and ended; emits \code{EventCompleted}. &
-\done \\
+booking. Replaces a previous booking (Rebooking). \\
+\code{publishEvent} & Owner; DRAFT with a booked place; emits \code{EventPublished}. \\
+\code{postponeEvent} & Owner; PUBLISHED; rebooks if the booked days change; emits \code{EventPostponed}. \\
+\code{cancelEvent} & Owner; PUBLISHED; emits \code{EventCancelled}. \\
+\code{completeEvent} & Run by the \emph{Event Ends} job; PUBLISHED and ended; emits \code{EventCompleted}. \\
 \code{handleBookingCancelled} & Triggered by \code{BookingCancelled} from Places: a DRAFT loses its place, a
-PUBLISHED event is cancelled. & \done \\
+PUBLISHED event is cancelled. \\
 \midrule
-\multicolumn{3}{@{}l}{\emph{Queries}} \\
+\multicolumn{2}{@{}l}{\emph{Queries}} \\
 \code{requestPlaces(eventId, city?)} & Owner; DRAFT; venues free on the event's days with capacity $\ge$
-\code{maxTickets}, with their rating. & \done \\
-\code{getEventDetails(eventId)} & Public; a DRAFT only for its owner. & \pending \\
-\code{findEvents(filters, page)} & Public catalogue of PUBLISHED events. & \pending \\
-\code{listMyEvents(status?)} & The promoter's own events. & \pending \\
-\code{getEventRating(eventId)} & Authenticated; rating (and reviews) read from Reviews. & \pending \\
+\code{maxTickets}, with their rating. \\
+\code{getEventDetails(eventId)} & Public; a DRAFT only for its owner. \\
+\code{findEvents(filters, page)} & Public catalogue of PUBLISHED events. \\
+\code{listMyEvents(status?)} & The promoter's own events. \\
+\code{getEventRating(eventId)} & Authenticated; rating (and reviews) read from Reviews. \\
 \code{getReviewEligibility(venueId, userId)} & Reviews service only: has the user a COMPLETED event at the
-venue? & \pending \\
+venue? \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -381,7 +379,7 @@ Message and routing key & Exchange & Producer & Consumers \\
 \code{EventCancelled} & \code{events} & Event & Tickets (refunds), Places (releases the booking) \\
 \code{EventCompleted} & \code{events} & Event & Reviews (opens reviews) \\
 \code{BookingCancelled} & \code{places} & Places & Event service, queue
-\code{event-service.booking-cancelled} \\
+\code{g2.event-service.booking-cancelled} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -390,10 +388,11 @@ Message and routing key & Exchange & Producer & Consumers \\
 the message type, so each consumer binds only to the types it needs. Every message has the envelope
 \code{{messageId, type, occurredAt, schemaVersion, payload}}, defined once with Zod in
 \repo{packages/contracts}. RabbitMQ has no consumer groups; the equivalent is the queue. Our consumer reads from
-one durable queue, \code{event-service.booking-cancelled}, bound to \code{places} with key
+one durable queue, \code{g2.event-service.booking-cancelled}, bound to \code{places} with key
 \code{BookingCancelled}. Every replica of the worker would share that queue (competing consumers), so each
-message is handled once by the service. Messages that cannot be handled go through \code{event-service.dlx} to
-\code{event-service.booking-cancelled.dlq} (ADR~0008). The topology is declared in
+message is handled once by the service. Messages that cannot be handled go through Group~4's \code{g2.dlx} to
+\code{g2.event-service.booking-cancelled.dlq} (ADR~0008). The exchanges belong to Group~4's broker and are only
+checked, never declared, by us; our queues and bindings are declared in
 \repo{services/event-service/src/adapters/messaging/topology.ts}.
 \todo{Name the queue each other group uses for our messages, once they confirm.}
 
@@ -442,12 +441,15 @@ Operation & Rule \\
 \code{findEvents} & public \\
 \code{getEventDetails} & public; a DRAFT only for its owner \\
 \code{getEventRating}, \code{registerPromoter} & any authenticated user \\
-\code{getPromoterProfile} & any authenticated user, or service \code{events} (internal listener, the
-\code{createEvent} check) \\
-\code{createEvent}, \code{listMyEvents}, \code{updatePromoterProfile} & role \code{promoter} \\
+\code{updatePromoterProfile} & any authenticated user who is a registered promoter (403
+\code{not-a-promoter} otherwise) \\
+\code{getPromoterProfile} & any authenticated user, or a calling service on the internal listener (the
+event service's \code{createEvent} check) \\
+\code{createEvent}, \code{listMyEvents} & role \code{promoter} \\
 \code{requestPlaces}, \code{bookPlace}, \code{updateEvent}, \code{deleteEvent}, \code{publishEvent},
 \code{postponeEvent}, \code{cancelEvent} & role \code{promoter} and owner of the event \\
-\code{getTaxId} & the owner (role \code{promoter}), or service \code{tickets} (internal listener) \\
+\code{getTaxId} & the promoter's own user, or service \code{tickets} (internal listener); 403
+\code{tax-id-access-denied} otherwise \\
 \code{getReviewEligibility} & service \code{reviews} (internal listener) \\
 \bottomrule
 \end{tabularx}
@@ -734,7 +736,7 @@ full history on every push and pull request, and fails the run on any finding. T
 default rules and no allowlist: \code{.env.example} holds only local development defaults
 (\code{postgres/postgres}, \code{guest/guest}), which the rules do not flag. The same scan runs locally with
 \shell{docker run --rm -v "\$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v}
-\todo{Link a clean \code{secrets} run on main.}
+The \code{secrets} job of every CI run on \code{main} is green: \repolink{actions/workflows/ci.yml?query=branch\%3Amain}{CI runs on main}.
 
 % ===========================================================================
 \subsection{Containers and deployment}
@@ -772,7 +774,6 @@ With the real Places of Group~5 (Section~\ref{sec:integration}, steps 5--7 of th
 cancels the booking at Places, which publishes \code{BookingCancelled}; our worker consumes it from
 \code{g2.event-service.booking-cancelled}, cancels the event and publishes \code{EventCancelled}, which Places
 consumes in turn.
-of Places consumed by us.}
 
 % ===========================================================================
 \subsection{Continuous integration}
@@ -792,7 +793,7 @@ of Places consumed by us.}
 \#45) failed the coverage gate: the first commit added the shared JWT package \repo{packages/auth} with a single
 test, so its coverage was 19.78\,\% of lines (12.5\,\% of functions), below the 50\,\% threshold, and the
 \code{quality} job stopped. The next commit added the package's tests (100\,\% of lines) and the run passed.
-\todo{Link the latest green run on main.}
+\paragraph{Latest run on main.} \repolink{actions/workflows/ci.yml?query=branch\%3Amain}{CI runs on main}: the first one listed is the run of the latest commit, and it is green.
 
 % ===========================================================================
 \subsection{Project management on GitHub}
