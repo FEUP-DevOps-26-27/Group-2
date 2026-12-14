@@ -26,6 +26,11 @@ export interface HttpClientOptions {
   breaker?: BreakerSettings;
   logger: Logger;
   metrics?: ServiceMetrics;
+  /**
+   * Forward the current request's verified `Authorization` header. For dependencies reached through
+   * Group 4's Gateway, which authorize the user and not the calling service (Tickets, Group 3).
+   */
+  forwardAuthorization?: boolean;
 }
 
 export interface HttpRequest {
@@ -60,6 +65,7 @@ export class ResilientHttpClient implements HttpTransport {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly logger: Logger;
+  private readonly forwardAuthorization: boolean;
   private readonly breaker: CircuitBreaker<[HttpRequest], HttpResponse>;
 
   constructor(options: HttpClientOptions) {
@@ -67,6 +73,7 @@ export class ResilientHttpClient implements HttpTransport {
     this.baseUrl = options.baseUrl;
     this.timeoutMs = options.timeoutMs;
     this.logger = options.logger;
+    this.forwardAuthorization = options.forwardAuthorization ?? false;
     const settings = options.breaker ?? DEFAULT_BREAKER;
     this.breaker = new CircuitBreaker((req: HttpRequest) => this.send(req), {
       timeout: false,
@@ -123,8 +130,10 @@ export class ResilientHttpClient implements HttpTransport {
       ...req.headers,
       'X-Service-Name': ResilientHttpClient.SERVICE_NAME,
     };
-    const requestId = RequestContext.current()?.requestId;
-    if (requestId) headers[REQUEST_ID_HEADER] = requestId;
+    const ctx = RequestContext.current();
+    if (ctx?.requestId) headers[REQUEST_ID_HEADER] = ctx.requestId;
+    if (this.forwardAuthorization && ctx?.authorization)
+      headers['Authorization'] = ctx.authorization;
     if (req.body !== undefined) headers['Content-Type'] = 'application/json';
 
     const response = await fetch(this.buildUrl(req), {

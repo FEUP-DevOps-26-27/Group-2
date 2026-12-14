@@ -2,6 +2,7 @@ import type { RequestHandler, Response } from 'express';
 import { bearerToken, InvalidTokenError, type VerifiedUser } from '@group2/auth';
 import type { Logger } from '../../shared/logger.js';
 import { HttpProblem, problemType } from './problem.js';
+import { RequestContext } from './request-context.js';
 
 // Security model (ADR 0010, supersedes ADR 0004): the user's identity comes from the JWT of Group 4's
 // Users service, verified here (signature, issuer, audience, expiry), never from headers. The
@@ -57,6 +58,7 @@ export function identify({ verifier, listener, logger }: IdentifyOptions): Reque
         const user = await verifier.verify(token);
         id.userId = user.userId;
         id.roles = user.roles;
+        RequestContext.setAuthorization(authorization);
       } catch (err) {
         if (!(err instanceof InvalidTokenError)) throw err;
         const { reason } = err;

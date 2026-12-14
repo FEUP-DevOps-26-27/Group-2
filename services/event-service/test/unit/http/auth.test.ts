@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InvalidTokenError } from '@group2/auth';
 import { createTestIssuer } from '@group2/auth/testing';
 import { identity } from '../../../src/adapters/http/auth.js';
+import { RequestContext } from '../../../src/adapters/http/request-context.js';
 import { createApp } from '../../../src/adapters/http/app.js';
 import { bind, defineRoute, type RouteAuth } from '../../../src/adapters/http/route.js';
 import { asUser, testVerifier, tokenFor } from '../../support/auth.js';
@@ -281,6 +282,42 @@ describe('identify and the caller guards', () => {
     const res = await request(app)
       .get('/health/live')
       .set(await asUser('u1'));
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('identify and the request context', () => {
+  const contextRoute = bind(
+    defineRoute({
+      operationId: 'context',
+      method: 'get',
+      path: '/context',
+      summary: 'context',
+      tags: ['test'],
+      auth: 'public',
+      responses: { 200: { description: 'ok' } },
+    }),
+    (_input, res) => {
+      res.json({ authorization: RequestContext.current()?.authorization ?? null });
+    },
+  );
+  const app = createApp({
+    logger: pino({ level: 'silent' }),
+    routes: [contextRoute],
+    documentedRoutes: [contextRoute.definition],
+    listener: 'public',
+    verifier: testVerifier,
+  });
+
+  it('keeps the Authorization header of a verified token, for the clients that forward it', async () => {
+    const headers = await asUser('u1', ['promoter']);
+    const res = await request(app).get('/context').set(headers);
+    expect(res.body).toEqual({ authorization: headers['Authorization'] });
+  });
+
+  it('keeps nothing without a token or with an invalid one', async () => {
+    expect((await request(app).get('/context')).body).toEqual({ authorization: null });
+    const res = await request(app).get('/context').set('Authorization', 'Bearer garbage');
     expect(res.status).toBe(401);
   });
 });
