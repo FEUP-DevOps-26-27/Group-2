@@ -1,6 +1,6 @@
 # Observability stack
 
-Prometheus (metrics), Tempo (traces), Loki and Alloy (logs) and a provisioned Grafana for the event service. They are part of the root `docker-compose.yml`, so they start with everything else. Local demo only: Grafana allows anonymous Editor access (Explore, where trace links open, needs it) and the admin login is `admin` / `admin`.
+Prometheus (metrics), Tempo (traces), Loki and Alloy (logs) and a provisioned Grafana for the event service. They are defined once in `observability/compose.yaml` (services `g2-*`), included by the root `docker-compose.yml` and by the integrated system (`deploy/integration`), so they start with everything else. Local demo only: Grafana allows anonymous Editor access (Explore, where trace links open, needs it) and the admin login is `admin` / `admin`.
 
 ## Run
 
@@ -8,7 +8,7 @@ Prometheus (metrics), Tempo (traces), Loki and Alloy (logs) and a provisioned Gr
 docker compose up --build
 ```
 
-Compose sets `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318` on `event-api` and `event-worker`. A service run outside Compose traces only if that variable is exported.
+Compose sets `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://g2-tempo:4318` on `event-api` and `event-worker` (the integrated system: `G2_OTLP_ENDPOINT` in `deploy/integration/blocks/g2.env`). A service run outside Compose traces only if that variable is exported.
 
 | What       | URL                                               | Host port variable (default) |
 | ---------- | ------------------------------------------------- | ---------------------------- |

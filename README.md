@@ -19,7 +19,8 @@ Design and rationale: [docs/2026-11-28-codebase-organization-design.md](docs/202
 ├─ load/                   k6 demo traffic (scripts/demo.sh traffic)
 ├─ docs/                   design doc and spec
 ├─ .github/                CI workflow, issue and PR templates
-├─ docker-compose.yml      the whole subsystem: both services, two Postgres, broker, mocks, Prometheus/Tempo/Loki/Alloy/Grafana
+├─ observability/          Prometheus/Tempo/Loki/Alloy/Grafana (compose.yaml, shared by both stacks)
+├─ docker-compose.yml      our subsystem alone: both services, two Postgres, broker, mocks, observability
 ├─ vitest.shared.ts        shared test and coverage config (threshold lives here)
 └─ tsconfig.base.json, eslint.config.mjs, .prettierrc.json
 ```
@@ -49,48 +50,46 @@ Dockerfiles are built with the repo root as context: `docker build -f services/<
 
 ## Demo: checks in rubric order
 
-Copy and run from the repo root, top to bottom, on the local stack. The `| jq` lines need `jq`. Host ports
-are the `.env.example` defaults; if one is taken, set it in `.env` (e.g. `EDGE_PORT=8800`) and export
-`EDGE=http://localhost:8800` for `scripts/demo.sh`.
-The explanations, and what to show in each tab, are in [docs/demo.md](docs/demo.md). Every
-`scripts/demo.sh` step creates the data it needs, so steps can be repeated.
+The demo runs on the **integrated system** (`deploy/integration/`): Group 4's Gateway, Users and broker,
+Group 5's real Places, and our subsystem, from one configuration (our mocks only for Groups 1 and 3, blocker
+B6). Copy and run from the repo root, top to bottom. `scripts/demo.sh` logs in at Group 4 and sends every
+request through its Gateway (http://localhost:8080); each step creates the data it needs, so steps repeat.
+The explanations, and what to show in each tab, are in [docs/demo.md](docs/demo.md).
 
-**0. Start ([details](docs/demo.md#before-the-demo))**
+**0. Start ([details](docs/demo.md#before-the-demo))**: Group 4's fixed host ports (8080, 5672, 15672, 9090, 3001) must be free; on Docker Desktop for Windows prefix the `up` with `COMPOSE_BAKE=false`.
 
 ```sh
-cp .env.example .env
-docker compose up -d --build --wait     # every service healthy: APIs, worker, databases, broker, mocks, observability
-scripts/demo.sh seed                    # events in DRAFT, DRAFT with a place, PUBLISHED, CANCELLED
-docker compose down && docker compose up -d --wait   # the seeded events are still there (named volumes)
+npm install                                            # the OpenAPI check of `demo.sh op` uses it
+(cd deploy/integration && docker compose up -d --build --wait && bash smoke.sh)   # one command; every line OK
+scripts/demo.sh seed                                   # Group 4 account, Group 5 venue, events in every state
+(cd deploy/integration && docker compose down && docker compose up -d --wait)     # seeded events still there
 ```
 
 **1. The scenario ([details](docs/demo.md#1-the-scenario))**
 
 ```sh
-scripts/demo.sh flow    # registerPromoter -> createEvent -> requestPlaces -> bookPlace -> publish -> postpone
+(cd deploy/integration && bash e2e-scenario.sh)   # steps 0-7, real Group 4 and Group 5: "all steps passed"
+scripts/demo.sh flow                              # the promoter's side, every request and body printed
 ```
 
 **2. Operations and OpenAPI ([details](docs/demo.md#2-three-operations-and-the-openapi-endpoints))**
 
 ```sh
-eval "$(scripts/demo.sh token)"                    # EDGE, TOKEN, CLIENT_TOKEN, PROMOTER_ID, DRAFT_ID, EVENT_ID
-H="Authorization: Bearer $TOKEN"; J='content-type: application/json'
-curl -s "$EDGE/events/$EVENT_ID" | jq             # getEventDetails -> 200; any other operation: table in docs/demo.md
-curl -s localhost:3002/openapi.json | jq '.paths | keys'   # event service, same as openapi/event-service.yaml
-curl -s localhost:3001/openapi.json | jq '.paths | keys'   # promoter service, same as openapi/promoter-service.yaml
-npx @redocly/cli lint openapi/*.yaml               # valid
+scripts/demo.sh op <operationId>     # e.g. postponeEvent: calls it, then checks the answer against openapi/*.yaml
+scripts/demo.sh op                   # lists every operation
+npx @redocly/cli lint openapi/*.yaml # valid
 ```
 
 **3. Security ([details](docs/demo.md#3-security-401-then-403-then-200))**
 
 ```sh
-scripts/demo.sh security   # roles client vs client,promoter; then 401 -> 403 forbidden-role -> 403 not-event-owner -> 200
+scripts/demo.sh security   # two Group 4 logins and their roles; 401 -> 403 forbidden-role -> 403 not-event-owner -> 200
 ```
 
 **4. Async messaging ([details](docs/demo.md#4-an-event-and-the-consumer-reacting))**
 
 ```sh
-scripts/demo.sh cancel-booking   # BookingCancelled consumed by the worker -> event CANCELLED -> EventCancelled published
+scripts/demo.sh cancel-booking   # Group 5 cancels -> BookingCancelled -> our event CANCELLED -> Group 5 consumes EventCancelled
 ```
 
 RabbitMQ UI at http://localhost:15672 (`dcn_admin` / `local-dev-password`): the queue
@@ -99,22 +98,21 @@ RabbitMQ UI at http://localhost:15672 (`dcn_admin` / `local-dev-password`): the 
 **5. Resilience ([details](docs/demo.md#5-two-resilience-failures))**
 
 ```sh
-scripts/demo.sh breaker    # 503, breaker opens, 503 without calling Places, after 10 s closes -> 200
-scripts/demo.sh timeout    # Places answers in 6 s, our client gives up at 3 s -> 503 in ~3 s
-scripts/demo.sh fallback   # Places down, the owner still reads the event -> 200 with the stored place copy
+scripts/demo.sh breaker    # Places stopped: 503, breaker opens; Places back, still 503; after 10 s -> 200
+scripts/demo.sh timeout    # Places paused (never answers): our client gives up at 3 s -> 503 in ~3 s
+scripts/demo.sh fallback   # Places stopped, the owner still reads the event -> 200 with the stored place copy
 ```
 
 **6. Observability ([details](docs/demo.md#6-dashboard-traffic-and-the-trace))**
 
 ```sh
-curl -s localhost:3002/metrics | grep -E '^http_(requests|errors)_total|^http_request_duration_seconds_count' | head   # event-api
-curl -s localhost:3001/metrics | grep -E '^http_(requests|errors)_total|^http_request_duration_seconds_count' | head   # promoter-api
-scripts/demo.sh traffic 120   # k6: steady traffic for 2 min, Places fails in the middle third; summary at the end
+scripts/demo.sh traffic 120   # k6 through the Gateway for 2 min, Places stopped in the middle third
 ```
 
-Grafana at http://localhost:3000, dashboard "Event service": rate, errors and p95 per route and per service.
-Run `scripts/demo.sh timeout`, then in _Errors and warnings_ click the 503's `TraceID`: the 3 s span is the
-call to Places.
+Prometheus targets at http://localhost:9091/targets (event-api, event-worker, promoter-api: `/metrics` with
+request and error counters and the latency histogram). Grafana at http://localhost:3000, dashboard "Event
+service": rate, errors and p95 per route and per service. Run `scripts/demo.sh timeout`, then in _Errors and
+warnings_ click the 503's `TraceID`: the 3 s span is the call to Places.
 
 **7. CI, secrets, project management ([details](docs/demo.md#7-ci-the-secret-scan-issues-and-pull-requests))**
 
@@ -129,29 +127,11 @@ call to Places.
 **8. Architecture ([details](docs/demo.md#8-architecture-walkthrough))**
 
 ```sh
-scripts/demo.sh architecture   # services running, a command and a query, a sync call, data from Places
+scripts/demo.sh architecture   # services running, a command and a query, a sync call, data from Group 5
 ```
 
-**9. Integrated system** (Group 4's Gateway, Users and broker, plus our subsystem, from one config)
-
-It uses the same host ports as the local stack, so stop that first. Group 4's part publishes fixed ports
-(8080, 5672, 15672, 9090; blocker B7), which must be free; ours is `G2_EDGE_PORT` (8000).
-
-```sh
-docker compose down
-(cd deploy/integration && docker compose up -d --build --wait && bash smoke.sh)   # every line OK
-(cd deploy/integration && bash e2e-scenario.sh)   # steps 0-7 with Group 5's real Places: "all steps passed"
-(cd deploy/integration && docker compose down -v)
-```
-
-The end-to-end scenario (#39): a promoter creates an event, gets places from Group 5 and books one, publishes
-it; the venue manager cancels the booking at Group 5; `BookingCancelled` cancels our event and Group 5 consumes
-our `EventCancelled`. Everything goes through Group 4's Gateway, tokens and broker. On Docker Desktop for
-Windows, prefix the `up` with `COMPOSE_BAKE=false` (Group 5 is built from its git repository, which bake
-mishandles there).
-
-Between rehearsals: `scripts/demo.sh fault ok` if a step was interrupted; `docker compose down -v` starts
-from empty databases.
+Between rehearsals: `scripts/demo.sh places-up` if a step was interrupted; `(cd deploy/integration &&
+docker compose down -v)` starts from empty databases.
 
 ## Run Group 2 on your machine (other groups)
 

@@ -5,14 +5,14 @@ datasources:
     uid: prometheus
     type: prometheus
     access: proxy
-    url: http://prometheus:9090
+    url: http://g2-prometheus:9090
     isDefault: true
 
   - name: Loki
     uid: loki
     type: loki
     access: proxy
-    url: http://loki:3100
+    url: http://g2-loki:3100
     jsonData:
       derivedFields:
         - name: TraceID
@@ -24,7 +24,7 @@ datasources:
     uid: tempo
     type: tempo
     access: proxy
-    url: http://tempo:3200
+    url: http://g2-tempo:3200
     jsonData:
       tracesToLogsV2:
         datasourceUid: loki
