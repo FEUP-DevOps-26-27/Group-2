@@ -70,6 +70,7 @@ const tickets = new HttpTicketsClient(
     timeoutMs: HttpTicketsClient.TIMEOUT_MS,
     logger,
     metrics,
+    forwardAuthorization: true,
   }),
 );
 const reviews = new HttpReviewsClient(

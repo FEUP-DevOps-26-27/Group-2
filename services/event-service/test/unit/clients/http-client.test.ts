@@ -194,6 +194,28 @@ describe('ResilientHttpClient', () => {
     expect(lastReq.headers['x-request-id']).toBeUndefined();
   });
 
+  it('forwards the verified Authorization only when the client is told to', async () => {
+    const ctx = { requestId: 'req-1', authorization: 'Bearer abc' };
+    await RequestContext.run(ctx, () => newClient().request({ method: 'GET', path: '/x' }));
+    expect(lastReq.headers.authorization).toBeUndefined();
+
+    const forwarding = new ResilientHttpClient({
+      dependency: 'tickets',
+      baseUrl,
+      timeoutMs: 1_000,
+      logger: pino({ level: 'silent' }),
+      forwardAuthorization: true,
+    });
+    await RequestContext.run(ctx, () => forwarding.request({ method: 'GET', path: '/x' }));
+    expect(lastReq.headers.authorization).toBe('Bearer abc');
+    expect(lastReq.headers['x-service-name']).toBe('events');
+
+    await RequestContext.run({ requestId: 'req-2' }, () =>
+      forwarding.request({ method: 'GET', path: '/x' }),
+    );
+    expect(lastReq.headers.authorization).toBeUndefined();
+  });
+
   it('sends JSON bodies with a content type', async () => {
     let received = '';
     handler = (req, res) => {

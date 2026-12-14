@@ -7,6 +7,9 @@ import type { HttpTransport } from './http-client.js';
 // also carries `maxTickets` and `ticketTypes`; `taken` (sold - returned + held) is the only field we
 // need. A 404 means Group 3 has no record of the event, so nothing is taken. A 5xx or a timeout
 // throws, and the change is refused, as Group 3 asked: never assume 0.
+// In production it goes through Group 4's Gateway with the promoter's own bearer token (Group 3,
+// 2026-12-14: 200 for the promoter who owns the event); the transport forwards it.
+// X-Service-Name only counts inside a shared Docker network (the mocks, the integrated stack).
 const salesSchema = z.looseObject({ taken: z.number().int().nonnegative() });
 
 /** Anti-corruption layer for Tickets (Group 3). */
