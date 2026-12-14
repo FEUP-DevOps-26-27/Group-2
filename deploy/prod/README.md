@@ -69,7 +69,7 @@ By hand from your clone, the same thing:
 
 ```bash
 git archive main | ssh -i ~/.ssh/group2.pem ubuntu@<ip> 'mkdir -p group2 && tar -x -C group2'
-ssh -i ~/.ssh/group2.pem ubuntu@<ip> 'cd group2 && COMPOSE_PARALLEL_LIMIT=1 docker compose -f deploy/prod/compose.yaml build && docker compose -f deploy/prod/compose.yaml up -d --wait'
+ssh -i ~/.ssh/group2.pem ubuntu@<ip> 'cd group2 && C="docker compose -f deploy/prod/compose.yaml" && for s in $($C config --services); do $C build "$s" || exit 1; done && $C up -d --wait'
 ```
 
 The databases and the certificates live in named volumes: a deploy or a reboot keeps them

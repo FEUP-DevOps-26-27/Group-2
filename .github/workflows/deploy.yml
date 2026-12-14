@@ -87,12 +87,14 @@ jobs:
       - name: Send the code
         run: git archive --format=tar HEAD | $SSH 'mkdir -p group2 && tar -x -C group2'
 
-      # One image at a time: building them in parallel does not fit in the instance's 1 GB of memory.
-      # Then unused images go and the build cache is capped at 3 GB, so the 20 GB disk does not fill up.
+      # One service at a time: building in parallel does not fit in the instance's 1 GB of memory, and
+      # COMPOSE_PARALLEL_LIMIT is ignored when Compose builds with Bake (buildx). Services without a build
+      # section are skipped. Then unused images go and the build cache is capped at 6 GB: enough to keep
+      # the `npm ci` layers between deploys (an unchanged lockfile reinstalls nothing), within the 20 GB disk.
       - name: Build and start
         run: |
-          $SSH "cd group2 && COMPOSE_PARALLEL_LIMIT=1 $COMPOSE build && $COMPOSE up -d --wait --remove-orphans"
-          $SSH "docker image prune -f && docker builder prune -f --max-used-space 3GB"
+          $SSH "cd group2 && for s in \$($COMPOSE config --services); do $COMPOSE build \"\$s\" || exit 1; done && $COMPOSE up -d --wait --remove-orphans"
+          $SSH "docker image prune -f && docker builder prune -f --max-used-space 6GB"
 
       - name: Check the public URL
         env:
