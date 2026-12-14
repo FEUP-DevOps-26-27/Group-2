@@ -7,16 +7,18 @@ discovery.docker "containers" {
 discovery.relabel "services" {
   targets = discovery.docker.containers.targets
 
-  // Keep only these Compose services.
+  // Keep only these Compose services (`g2-` prefixed in the integrated system).
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-    regex         = "event-api|event-worker|mocks"
+    regex         = "(g2-)?(event-api|event-worker|mocks)"
     action        = "keep"
   }
 
-  // The label `service` is the Compose service name.
+  // The label `service` is the Compose service name without the prefix, the same in both stacks.
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(g2-)?(.+)"
+    replacement   = "$2"
     target_label  = "service"
   }
 }
@@ -47,6 +49,6 @@ loki.process "json" {
 
 loki.write "default" {
   endpoint {
-    url = "http://loki:3100/loki/api/v1/push"
+    url = "http://g2-loki:3100/loki/api/v1/push"
   }
 }

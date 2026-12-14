@@ -30,6 +30,8 @@ x-g2-event-env: &g2-event-env
   PLACES_API_URL: ${G2_PLACES_API_URL:-http://g2-mocks:4000/places}
   TICKETS_API_URL: ${G2_TICKETS_API_URL:-http://g2-mocks:4000/tickets}
   REVIEWS_API_URL: ${G2_REVIEWS_API_URL:-http://g2-mocks:4000/reviews}
+  # Traces (OTLP/HTTP). Empty: tracing off. The integrated system sets it to its g2-tempo.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${G2_OTLP_ENDPOINT:-}
 
 x-g2-event-image: &g2-event-image
   image: ghcr.io/feup-devops-26-27/group-2/event-service:${G2_TAG:-main}
@@ -61,9 +63,10 @@ services:
 
   g2-event-api:
     <<: *g2-event-image
-    command: ['node', 'dist/main/api.js']
+    command: ['node', '--import', './dist/main/telemetry.js', 'dist/main/api.js']
     environment:
       <<: *g2-event-env
+      OTEL_SERVICE_NAME: event-api
     depends_on:
       g2-event-migrate:
         condition: service_completed_successfully
@@ -83,9 +86,10 @@ services:
   # Same image as g2-event-api (which builds it), another entrypoint.
   g2-event-worker:
     image: ghcr.io/feup-devops-26-27/group-2/event-service:${G2_TAG:-main}
-    command: ['node', 'dist/main/worker.js']
+    command: ['node', '--import', './dist/main/telemetry.js', 'dist/main/worker.js']
     environment:
       <<: *g2-event-env
+      OTEL_SERVICE_NAME: event-worker
     depends_on:
       g2-event-migrate:
         condition: service_completed_successfully

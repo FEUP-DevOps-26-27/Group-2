@@ -5,11 +5,17 @@
 # Variables come from .env (see .env.example); the defaults below work without one.
 # Personal additions go in docker-compose.override.yml (git-ignored).
 
+include:
+  - observability/compose.yaml # the same file the integrated system uses (g2-* names)
+
 services:
   promoter-api:
     build:
       context: .
       dockerfile: services/promoter-service/Dockerfile
+    networks:
+      default:
+        aliases: [g2-promoter-api] # the name observability/ scrapes
     ports:
       - '${PROMOTER_PORT:-3001}:3001'
     environment:
@@ -69,13 +75,16 @@ services:
       dockerfile: services/event-service/Dockerfile
     image: group2-event-service
     command: ['node', '--import', './dist/main/telemetry.js', 'dist/main/api.js']
+    networks:
+      default:
+        aliases: [g2-event-api] # the name observability/ scrapes
     # Only 3002 is published. INTERNAL_PORT (3003) is the service-to-service listener: it trusts
     # X-Service-Name, so it must stay on the private Compose network, never on a host port.
     ports:
       - '${EVENT_PORT:-3002}:3002'
     environment: &event-env
       OTEL_SERVICE_NAME: event-api
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://g2-tempo:4318
       NODE_ENV: ${NODE_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: 3002
@@ -110,6 +119,9 @@ services:
   event-worker:
     image: group2-event-service
     command: ['node', '--import', './dist/main/telemetry.js', 'dist/main/worker.js']
+    networks:
+      default:
+        aliases: [g2-event-worker] # the name observability/ scrapes
     environment:
       <<: *event-env
       OTEL_SERVICE_NAME: event-worker
@@ -205,19 +217,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # Demo traffic (scripts/demo.sh traffic): k6 runs load/traffic.js against the edge. Profile `load`, so a plain
-  # `docker compose up` never starts it; the demo runs it with `docker compose --profile load run --rm k6`.
-  k6:
-    image: grafana/k6:2.4.0
-    profiles: [load]
-    command: ['run', '/load/traffic.js']
-    volumes:
-      - ./load:/load:ro
-    environment:
-      EDGE: http://edge:8000
-      MOCKS: http://mocks:4000
-      DURATION: ${DURATION:-60}
-
   # Local stand-in for Group 4's shared broker (Amazon MQ for RabbitMQ 3.13, same major.minor).
   # Copy of Group 4's broker: same users, permissions, exchanges; UI login dcn_admin / local-dev-password.
   broker:
@@ -234,75 +233,6 @@ services:
       - '5672:5672'
       - '15672:15672'
 
-  # ----- Observability -----
-
-  prometheus:
-    image: prom/prometheus:v3.15.1
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-    volumes:
-      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - prometheus-data:/prometheus
-    ports:
-      - '${PROMETHEUS_PORT:-9090}:9090'
-
-  tempo:
-    image: grafana/tempo:2.10.0
-    command: ['-config.file=/etc/tempo/tempo.yaml']
-    volumes:
-      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
-      - tempo-data:/var/tempo
-    ports:
-      - '${TEMPO_PORT:-3200}:3200'
-      - '${OTLP_PORT:-4318}:4318' # OTLP/HTTP, for a service run outside Compose
-
-  loki:
-    image: grafana/loki:3.7.0
-    command: ['-config.file=/etc/loki/local-config.yaml']
-    volumes:
-      - loki-data:/loki
-    ports:
-      - '${LOKI_PORT:-3100}:3100'
-
-  # Collects the logs of event-api, event-worker and mocks through the Docker socket.
-  alloy:
-    image: grafana/alloy:v1.16.0
-    command:
-      - run
-      - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
-      - /etc/alloy/config.alloy
-    volumes:
-      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    depends_on:
-      - loki
-
-  grafana:
-    image: grafana/grafana:13.2.7
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_AUTH_ANONYMOUS_ENABLED: 'true'
-      # Editor, not Viewer: opening a trace or a log's TraceID link goes to Explore, which a Viewer may
-      # not use. Local demo only; the provisioned dashboard cannot be overwritten from the UI.
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
-    volumes:
-      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana-data:/var/lib/grafana
-    ports:
-      - '${GRAFANA_PORT:-3000}:3000'
-    depends_on:
-      - prometheus
-      - tempo
-      - loki
-
 volumes:
   promoter-db-data:
   event-db-data:
-  prometheus-data:
-  tempo-data:
-  loki-data:
-  grafana-data:

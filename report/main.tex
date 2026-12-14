@@ -566,15 +566,16 @@ fail in milliseconds, even after Places recovers, until the reset timeout. A man
 \repo{services/event-service/scripts/smoke-booking.sh} gave: 503 after 3.03\,s with Places slow; about 15\,ms
 per call with the breaker open; 200 again about 11\,s after Places recovered.
 
-\paragraph{Demo.}
+\paragraph{Demo.} On the integrated system, against Group~5's real Places (\repo{scripts/demo.sh},
+subcommands \code{breaker} and \code{timeout}):
 \begin{enumerate}
-  \item Put the Places mock in \code{fail} or \code{slow} mode (\code{PUT /__mock/faults/places}), or stop the
-        Places container.
-  \item Call \code{PUT /events/{id}/place}: 503 \code{dependency-unavailable}.
-  \item Repeat to open the breaker (Grafana panel \emph{Circuit breaker state}).
-  \item Restore Places and see the breaker close after the reset timeout.
+  \item Stop the Places container (\code{docker compose stop g5-places}) and call
+        \code{GET /events/\{id\}/places}: 503 \code{dependency-unavailable}.
+  \item Repeat to open the breaker (Grafana panel \emph{Circuit breaker state}); with Places running again,
+        calls still fail at once until the reset timeout, then the breaker closes: 200.
+  \item Pause the Places container (\code{docker compose pause g5-places}): it accepts the connection and
+        never answers; our client gives up after 3\,s: 503.
 \end{enumerate}
-\todo{Against the real Places service in the final demo, if Group~5 is deployed.}
 
 % ===========================================================================
 \subsection{Fallback to the stored place copy}\label{sec:fallback}

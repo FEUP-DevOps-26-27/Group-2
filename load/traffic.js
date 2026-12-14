@@ -1,24 +1,18 @@
 // Demo traffic for the dashboard (scripts/demo.sh traffic [seconds]): a steady mix of 200, 401, 403, 404 and,
-// while Places fails in the middle third of the run, 503. Runs in the `k6` Compose service (profile `load`)
-// against the local stack: requests go through our edge, tokens come from the mocks (Group 4's Users stand-in).
+// while scripts/demo.sh stops Group 5's Places in the middle third of the run, 503. Runs on the integrated
+// system's network against Group 4's Gateway; demo.sh logs in at Group 4 and passes the tokens and the event.
 //
 // Every call says which status it expects (responseCallback), so `http_req_failed` counts only the surprises:
-// the 503s of the Places fault phase. `places_unavailable` is the share of owner reads that got that 503.
+// the 503s while Places is down. `places_unavailable` is the share of owner reads that got that 503.
 import http from 'k6/http';
-import { check, sleep } from 'k6';
+import { check } from 'k6';
 import { Rate } from 'k6/metrics';
 
-const EDGE = __ENV.EDGE || 'http://localhost:8000';
-const MOCKS = __ENV.MOCKS || 'http://localhost:4000';
+const GATEWAY = __ENV.GATEWAY || 'http://localhost:8080';
 const DURATION = Number(__ENV.DURATION || 60);
-
-// The demo promoter (the `sub` of its token, so the event owner), as in scripts/demo.sh.
-const PROMOTER = '3b241101-e2bb-4255-8caf-4136c566a962';
+const PROMOTER = __ENV.PROMOTER_ID; // the demo promoter, owner of EVENT_ID
 const OTHER_PROMOTER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const MISSING_EVENT = '00000000-0000-4000-8000-000000000000';
-// A valid NIF (modulo-11 check digit) used only by the demo promoter.
-const PROFILE = { taxId: '245000003', contactEmail: 'promoter@demo.example' };
-const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 const placesUnavailable = new Rate('places_unavailable');
 
@@ -34,13 +28,6 @@ export const options = {
       preAllocatedVUs: 10,
       maxVUs: 30,
     },
-    'places-fault': {
-      executor: 'shared-iterations',
-      exec: 'placesFault',
-      vus: 1,
-      iterations: 1,
-      maxDuration: `${DURATION}s`,
-    },
   },
   thresholds: {
     // Latency of the answers we expected (the 503s of the fault phase are excluded).
@@ -50,59 +37,13 @@ export const options = {
   summaryTrendStats: ['avg', 'p(95)', 'max'],
 };
 
-function token(roles, sub = PROMOTER) {
-  const res = http.post(`${MOCKS}/users/token`, JSON.stringify({ sub, roles }), {
-    headers: JSON_HEADERS,
-  });
-  if (res.status !== 200) throw new Error(`token: mocks answered ${res.status}`);
-  return res.json('access_token');
-}
-
 function bearer(t) {
   return { Authorization: `Bearer ${t}` };
 }
 
-function setFault(mode) {
-  http.put(`${MOCKS}/__mock/faults/places`, JSON.stringify({ mode }), { headers: JSON_HEADERS });
-  console.log(`[mock] Places -> ${mode}`);
-}
-
-// Creates the data the traffic reads: the demo promoter and a DRAFT event on a random future day (so runs
-// never clash at the Places mock).
+// The tokens and the event come from scripts/demo.sh (Group 4's /users/login, then createEvent).
 export function setup() {
-  const owner = token(['client', 'promoter']);
-  const client = token(['client']);
-
-  const reg = http.post(`${EDGE}/promoters`, JSON.stringify(PROFILE), {
-    headers: { ...JSON_HEADERS, ...bearer(owner) },
-    responseCallback: http.expectedStatuses(201, 409),
-  });
-  if (reg.status !== 201 && !String(reg.body).includes('already-promoter')) {
-    throw new Error(`registerPromoter answered ${reg.status}: ${reg.body}`);
-  }
-
-  const day = new Date(Date.now() + (400 + Math.floor(Math.random() * 3000)) * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  const created = http.post(
-    `${EDGE}/events`,
-    JSON.stringify({
-      title: 'Demo concert',
-      description: 'Demo',
-      category: 'MUSIC',
-      maxTickets: 100,
-      startDateTime: `${day}T20:00:00Z`,
-      endDateTime: `${day}T23:00:00Z`,
-    }),
-    {
-      headers: { ...JSON_HEADERS, ...bearer(owner) },
-      responseCallback: http.expectedStatuses(201),
-    },
-  );
-  if (created.status !== 201)
-    throw new Error(`createEvent answered ${created.status}: ${created.body}`);
-
-  return { owner, client, eventId: created.json('eventId') };
+  return { owner: __ENV.OWNER_TOKEN, client: __ENV.CLIENT_TOKEN, eventId: __ENV.EVENT_ID };
 }
 
 function get(url, headers, expected, name) {
@@ -114,11 +55,11 @@ function get(url, headers, expected, name) {
 }
 
 export function traffic({ owner, client, eventId }) {
-  const places = `${EDGE}/events/${eventId}/places`;
+  const places = `${GATEWAY}/events/${eventId}/places`;
 
   const ownerRead = get(places, bearer(owner), [200], 'GET /events/{id}/places (owner)');
   check(ownerRead, {
-    'owner reads places: 200, or 503 while Places fails': (r) => [200, 503].includes(r.status),
+    'owner reads places: 200, or 503 while Places is down': (r) => [200, 503].includes(r.status),
   });
   placesUnavailable.add(ownerRead.status === 503);
 
@@ -130,7 +71,7 @@ export function traffic({ owner, client, eventId }) {
   });
   check(
     get(
-      `${EDGE}/events/${MISSING_EVENT}/places`,
+      `${GATEWAY}/events/${MISSING_EVENT}/places`,
       bearer(owner),
       [404],
       'GET /events/{id}/places (missing)',
@@ -139,12 +80,12 @@ export function traffic({ owner, client, eventId }) {
       'unknown event: 404': (r) => r.status === 404,
     },
   );
-  check(get(`${EDGE}/promoters/${PROMOTER}`, bearer(owner), [200], 'GET /promoters/{id}'), {
+  check(get(`${GATEWAY}/promoters/${PROMOTER}`, bearer(owner), [200], 'GET /promoters/{id}'), {
     'promoter profile: 200': (r) => r.status === 200,
   });
   check(
     get(
-      `${EDGE}/promoters/${OTHER_PROMOTER}`,
+      `${GATEWAY}/promoters/${OTHER_PROMOTER}`,
       bearer(owner),
       [404],
       'GET /promoters/{id} (missing)',
@@ -153,20 +94,7 @@ export function traffic({ owner, client, eventId }) {
       'unknown promoter: 404': (r) => r.status === 404,
     },
   );
-  check(get(`${EDGE}/events`, {}, [200], 'GET /events'), {
+  check(get(`${GATEWAY}/events`, {}, [200], 'GET /events'), {
     'public search: 200': (r) => r.status === 200,
   });
-}
-
-// Places fails during the middle third of the run: the breaker opens and the owner reads answer 503.
-export function placesFault() {
-  sleep(DURATION / 3);
-  setFault('fail');
-  sleep(DURATION / 3);
-  setFault('ok');
-}
-
-// Resets Places at the end of a normal run (scripts/demo.sh also resets it if the run is interrupted).
-export function teardown() {
-  setFault('ok');
 }

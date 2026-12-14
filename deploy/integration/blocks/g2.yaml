@@ -3,3 +3,4 @@
 include:
   - path: ../../compose.g2.yaml
     env_file: g2.env
+  - ../../../observability/compose.yaml # our metrics, traces, logs and dashboard (the root compose uses it too)

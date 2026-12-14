@@ -1,0 +1,77 @@
+# Observability of Group 2: Prometheus, Tempo, Loki, Alloy, Grafana with the "Event service" dashboard.
+# Local demo only: anonymous Grafana, default admin credentials.
+#
+# Included by the root docker-compose.yml (our subsystem alone) and by deploy/integration/blocks/g2.yaml
+# (the integrated system). Every name starts with `g2-`, so it does not clash with Group 4's own
+# Prometheus, Grafana and Loki. The configs scrape and read `g2-event-api`, `g2-event-worker` and
+# `g2-promoter-api` (in the root compose those are network aliases of the services).
+
+services:
+  g2-prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - g2-prometheus-data:/prometheus
+    ports:
+      - '${PROMETHEUS_PORT:-9090}:9090'
+
+  g2-tempo:
+    image: grafana/tempo:2.10.0
+    command: ['-config.file=/etc/tempo/tempo.yaml']
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - g2-tempo-data:/var/tempo
+    ports:
+      - '${TEMPO_PORT:-3200}:3200'
+      - '${OTLP_PORT:-4318}:4318' # OTLP/HTTP, for a service run outside Compose
+
+  g2-loki:
+    image: grafana/loki:3.7.0
+    command: ['-config.file=/etc/loki/local-config.yaml']
+    volumes:
+      - g2-loki-data:/loki
+    ports:
+      - '${LOKI_PORT:-3100}:3100'
+
+  # Collects the logs of the event API, the worker and the mocks through the Docker socket.
+  g2-alloy:
+    image: grafana/alloy:v1.16.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - g2-loki
+
+  g2-grafana:
+    image: grafana/grafana:13.2.7
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      # Editor, not Viewer: opening a trace or a log's TraceID link goes to Explore, which a Viewer may
+      # not use. Local demo only; the provisioned dashboard cannot be overwritten from the UI.
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - g2-grafana-data:/var/lib/grafana
+    ports:
+      - '${GRAFANA_PORT:-3000}:3000'
+    depends_on:
+      - g2-prometheus
+      - g2-tempo
+      - g2-loki
+
+volumes:
+  g2-prometheus-data:
+  g2-tempo-data:
+  g2-loki-data:
+  g2-grafana-data:
