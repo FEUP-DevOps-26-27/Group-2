@@ -19,6 +19,7 @@ services:
       INTERNAL_PORT: 3004
       JWT_ISSUER: ${JWT_ISSUER:-http://mocks:4000/users}
       JWT_JWKS_URL: ${JWT_JWKS_URL:-}
+      BILLING_SERVICE_NAME: ${BILLING_SERVICE_NAME:-tickets}
       DATABASE_URL: ${PROMOTER_DATABASE_URL:-postgresql://postgres:postgres@promoter-db:5432/promoter}
     depends_on:
       promoter-migrate:
