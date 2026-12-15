@@ -67,6 +67,6 @@ echo "(waiting 11 s for the breaker to try Places again)"; sleep 11
 call "8. breaker closed again -> 200" "${H[@]}" "$API/events/$EVENT_ID/places"
 
 fault '{"mode":"slow","delayMs":6000}'
-call "9. Places slower than the 3 s client timeout -> 503 after ~3 s" "${H[@]}" "$API/events/$EVENT_ID/places"
+call "9. Places slower than the 2 s client timeout -> 503 after ~2 s" "${H[@]}" "$API/events/$EVENT_ID/places"
 fault '{"mode":"ok"}'
 echo; echo "Done. eventId $EVENT_ID (the mock keeps its bookings until it is restarted)."

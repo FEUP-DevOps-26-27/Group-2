@@ -114,14 +114,15 @@ In the RabbitMQ UI, Queues: `g2.event-service.booking-cancelled` has one consume
 Grafana, row Resilience: _Circuit breaker state_ goes to open and back, _Breaker openings_ counts it.
 
 **Timeout:** `scripts/demo.sh timeout` (`docker compose pause g5-places`): Places accepts the connection and
-never answers; our client gives up after 3 s: **503** in about 3 s instead of hanging.
+never answers; our client gives up after 2 s: **503** in about 2 s instead of hanging (Group 4's Gateway waits 3 s, so our 503 always
+arrives first).
 
 **Fallback to the stored place copy:** `scripts/demo.sh fallback`
 
 1. Places running: the owner reads `GET /events/{id}` and the place name and city are refreshed from Places.
 2. Places stopped: the same read still answers **200**, with the place copy stored in our database.
 3. `event-api` logs `Places unavailable; returning the stored place copy`; in Grafana, row Resilience,
-   _Fallbacks (last 5 min)_ goes up.
+   _Dependency calls by outcome, and fallbacks_ shows the `stored-place-copy` fallback.
 
 ## 6. Dashboard traffic and the trace
 
@@ -132,10 +133,10 @@ per expected status, `http_req_failed` (only the 503s while Places is down), `pl
 1. Grafana, dashboard "Event service", row Overview per service: _Request rate by service_, _Error rate (4xx + 5xx)
    by service_ and _p95 latency by service_ move for event-api and promoter-api. The 401s are answered by Group 4's
    Gateway, so they do not reach our metrics. Row Latency: the _Request duration histogram_ shows the requests
-   piling up at the 3 s client timeout while Places is stopped.
+   piling up at the 2 s client timeout while Places is stopped.
 2. **From a graph or a log to its trace:** click a point of _Error rate (4xx + 5xx) by service_ and pick _Failed
    traces (Tempo)_ or _Logs of these errors (Loki)_. Or run `scripts/demo.sh timeout` and, in _Errors and
-   warnings_, find the 503 line and click its `TraceID`: the call to Places is the 3 s span that timed out, while
+   warnings_, find the 503 line and click its `TraceID`: the call to Places is the 2 s span that timed out, while
    the database query took a few milliseconds. The same trace is in _Failed or slow requests (traces)_.
 3. **Across the outbox and the broker:** after `scripts/demo.sh flow`, open the trace of
    `POST /events/:eventId/publish` (Explore, Tempo). It continues in `event-worker` with the span

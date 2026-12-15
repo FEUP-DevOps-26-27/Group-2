@@ -11,7 +11,7 @@
 #   scripts/demo.sh security          two logins and their roles; 401 (no token), 403 (role), 403 (owner), 200
 #   scripts/demo.sh cancel-booking    Group 5 cancels a booking: BookingCancelled -> event CANCELLED -> EventCancelled
 #   scripts/demo.sh breaker           Places stopped: 503, breaker opens; Places back, breaker closes -> 200
-#   scripts/demo.sh timeout           Places paused (hangs): our client gives up after 3 s -> 503
+#   scripts/demo.sh timeout           Places paused (hangs): our client gives up after 2 s -> 503
 #   scripts/demo.sh fallback          Places stopped: the owner still reads the event, with the stored place copy
 #   scripts/demo.sh traffic [seconds] k6 traffic for the dashboard, Places stopped in the middle third (default 60)
 #   scripts/demo.sh architecture      services running, a command and a query, a sync call, data from Places
@@ -106,8 +106,17 @@ new_venue() {
 places_down() { docker compose stop g5-places >/dev/null 2>&1; echo "[docker] Group 5's Places stopped"; }
 places_up() {
   docker compose unpause g5-places >/dev/null 2>&1 || true
-  docker compose up -d --wait g5-places >/dev/null 2>&1 || die "Places did not come back healthy"
-  echo "[docker] Group 5's Places running and healthy"
+  # After a pause the healthcheck has marked Places unhealthy, and `up --wait` fails at once on an unhealthy
+  # container instead of waiting for it to recover (one 5 s healthcheck later). So try again for up to 60 s.
+  local attempt
+  for attempt in $(seq 1 30); do
+    if docker compose up -d --wait g5-places >/dev/null 2>&1; then
+      echo "[docker] Group 5's Places running and healthy"
+      return
+    fi
+    sleep 2
+  done
+  die "Places did not come back healthy"
 }
 restore_places_on_exit() { trap 'places_up >/dev/null; rm -f "$BODY"' EXIT; }
 
@@ -377,9 +386,9 @@ cmd_timeout() {
   promoter_auth; register_promoter; new_event
   restore_places_on_exit
   docker compose pause g5-places >/dev/null; echo "[docker] Group 5's Places paused: it accepts connections, never answers"
-  call "Places hangs, our client gives up after 3 s -> 503" "${AUTH[@]}" "$GATEWAY/events/$EVENT_ID/places"
+  call "Places hangs, our client gives up after 2 s -> 503" "${AUTH[@]}" "$GATEWAY/events/$EVENT_ID/places"
   places_up
-  echo; echo "In Grafana: panel 'Slow requests (> 1 s)', open the trace: the call to Places is the 3 s span."
+  echo; echo "In Grafana: panel 'Failed or slow requests (traces)', open the trace: the call to Places is the 2 s span."
 }
 
 cmd_fallback() {
@@ -391,7 +400,7 @@ cmd_fallback() {
   places_up
   echo "event-api log:"
   logs_with "$EVENT_ID" g2-event-api | grep 'stored place copy' | tail -n 1 | pretty
-  echo "In Grafana, row Resilience: 'Fallbacks (last 5 min)' goes up (Prometheus scrapes every 5 s)."
+  echo "In Grafana, row Resilience: 'Dependency calls by outcome, and fallbacks' shows the stored-place-copy fallback (Prometheus scrapes every 5 s)."
 }
 
 # k6 (load/traffic.js) on the integrated system's network, against the Gateway; Places is stopped during

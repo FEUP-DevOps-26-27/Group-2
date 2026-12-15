@@ -41,7 +41,7 @@ Docker (repo root as context): `docker build -f services/event-service/Dockerfil
 
 `scripts/smoke-booking.sh` drives the two endpoints by hand against a locally running API, the mocks and
 Postgres: list places, book, rebook, 403, Places `fail` (503, then the circuit breaker opening), recovery, and
-Places `slow` (503 after the 3 s client timeout). `createEvent` does not exist yet, so the script first inserts a
+Places `slow` (503 after the 2 s client timeout). `createEvent` does not exist yet, so the script first inserts a
 DRAFT with `scripts/seed-draft.ts` (random future days, owner a fixed promoter UUID) and asks the mocks for tokens
 (`POST /users/token`): no token (401), a `client` token (403 `forbidden-role`), then the owner's `promoter` token.
 Needs `curl`; uses `jq` if present.
