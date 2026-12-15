@@ -129,12 +129,14 @@ never answers; our client gives up after 3 s: **503** in about 3 s instead of ha
 401, 403, 404 and, while Places is stopped in the middle third, 503). At the end k6 prints a summary: one check
 per expected status, `http_req_failed` (only the 503s while Places is down), `places_unavailable` and the p95.
 
-1. Grafana, dashboard "Event service", row HTTP: _Request rate by route_, _p95 latency by route_ and
-   _Error rate (4xx, 5xx)_ move. Row Per-service compares the event and promoter services. The 401s are
-   answered by Group 4's Gateway, so they do not reach our metrics.
-2. **From a log to its trace:** run `scripts/demo.sh timeout`. In _Errors and warnings_, find the 503 line and
-   click its `TraceID`: the call to Places is the 3 s span that timed out, while the database query took a few
-   milliseconds. The same trace is in _Slow requests (> 1 s)_.
+1. Grafana, dashboard "Event service", row Overview per service: _Request rate by service_, _Error rate (4xx + 5xx)
+   by service_ and _p95 latency by service_ move for event-api and promoter-api. The 401s are answered by Group 4's
+   Gateway, so they do not reach our metrics. Row Latency: the _Request duration histogram_ shows the requests
+   piling up at the 3 s client timeout while Places is stopped.
+2. **From a graph or a log to its trace:** click a point of _Error rate (4xx + 5xx) by service_ and pick _Failed
+   traces (Tempo)_ or _Logs of these errors (Loki)_. Or run `scripts/demo.sh timeout` and, in _Errors and
+   warnings_, find the 503 line and click its `TraceID`: the call to Places is the 3 s span that timed out, while
+   the database query took a few milliseconds. The same trace is in _Failed or slow requests (traces)_.
 3. **Across the outbox and the broker:** after `scripts/demo.sh flow`, open the trace of
    `POST /events/:eventId/publish` (Explore, Tempo). It continues in `event-worker` with the span
    `EventPublished publish`: the trace context is stored with the outbox row and sent with the message.

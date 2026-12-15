@@ -111,7 +111,8 @@ scripts/demo.sh traffic 120   # k6 through the Gateway for 2 min, Places stopped
 
 Prometheus targets at http://localhost:9091/targets (event-api, event-worker, promoter-api: `/metrics` with
 request and error counters and the latency histogram). Grafana at http://localhost:3000, dashboard "Event
-service": rate, errors and p95 per route and per service. Run `scripts/demo.sh timeout`, then in _Errors and
+service": rate, errors and p95 per service in the first row, then the latency histogram. Click a point of the error
+or latency graphs to open the matching logs or traces. Run `scripts/demo.sh timeout`, then in _Errors and
 warnings_ click the 503's `TraceID`: the 3 s span is the call to Places.
 
 **7. CI, secrets, project management ([details](docs/demo.md#7-ci-the-secret-scan-issues-and-pull-requests))**
