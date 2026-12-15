@@ -87,7 +87,6 @@ describe('identify and the caller guards', () => {
       }
     });
 
-    // #87: a stale token in the browser must not hide public data.
     it('serves a public route as anonymous with an expired, foreign or garbage token', async () => {
       const expired = await tokenFor('u1', ['promoter'], { expiresIn: '-1m' });
       const other = await createTestIssuer({ issuer: 'https://users.test' });
@@ -327,7 +326,6 @@ describe('identify and the caller guards', () => {
     const app = createApp({ logger, routes, documentedRoutes: routes.map((r) => r.definition) });
     const headers = await asUser('u1', ['promoter']);
     expect((await request(app).get('/user').set(headers)).status).toBe(401);
-    // Platform routes are public: a token they cannot verify does not matter (#87).
     expect((await request(app).get('/health/live').set(headers)).status).toBe(200);
   });
 });
@@ -363,7 +361,6 @@ describe('identify and the request context', () => {
 
   it('keeps nothing without a token or with an invalid one', async () => {
     expect((await request(app).get('/context')).body).toEqual({ authorization: null });
-    // A public route with an invalid token is served as anonymous (#87); nothing is forwarded.
     const res = await request(app).get('/context').set('Authorization', 'Bearer garbage');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ authorization: null });

@@ -50,16 +50,11 @@ export interface IdentifyOptions {
   logger: Logger;
 }
 
-/** Where `identify` records a token it could not accept, for the guards to refuse (#87). */
 const TOKEN_FAILURE = 'tokenFailure';
 
 /**
- * Reads the caller's identity on every request (mounted by createApp).
- *
- * A token that cannot be accepted (invalid, expired, or unverifiable because Users' keys cannot be
- * fetched) is not refused here: it is recorded, and the caller is anonymous. The guards of routes
- * that need a caller refuse it with 401 or 503 (`refuseRecordedToken`); public routes serve it as
- * anonymous, so a stale token in the browser never hides public data (#87).
+ * Reads the caller's identity on every request (mounted by createApp). A token that cannot be
+ * accepted leaves the caller anonymous; the guards refuse it (`refuseRecordedToken`).
  */
 export function identify({ verifier, listener, logger }: IdentifyOptions): RequestHandler {
   return async (req, res, next) => {
@@ -106,10 +101,7 @@ export function identity(res: Response): Identity {
   return (res.locals['identity'] as Identity | undefined) ?? { roles: [] };
 }
 
-/**
- * Guards call this first: a token `identify` could not accept gives 503 when Users' keys cannot be
- * fetched, and 401 invalid-token otherwise, as before #87. Public routes never call it.
- */
+/** Refuses a token `identify` could not accept: 503 when Users' keys cannot be fetched, 401 otherwise. */
 function refuseRecordedToken(res: Response): void {
   const reason = res.locals[TOKEN_FAILURE] as InvalidTokenReason | undefined;
   if (reason === undefined) return;

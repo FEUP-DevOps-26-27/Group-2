@@ -407,7 +407,6 @@ describe('events routes (getEventRating, findEvents, getReviewEligibility, getEv
       expect(res.body.items[0].eventId).toBe(published.eventId);
     });
 
-    // #87: Group 4's frontend sends its token on public reads; a stale one must not hide the list.
     it('200 as anonymous with an invalid or expired token on GET /events and GET /events/:eventId', async () => {
       const expired = await tokenFor('promoter-1', ['promoter'], { expiresIn: '-1m' });
       for (const header of [`Bearer ${expired}`, 'Bearer nonsense']) {
@@ -421,13 +420,11 @@ describe('events routes (getEventRating, findEvents, getReviewEligibility, getEv
         expect(one.status).toBe(200);
         expect(one.body.eventId).toBe(published.eventId);
 
-        // A DRAFT stays hidden: the caller is anonymous, not its owner.
         const hidden = await request(app)
           .get(`/events/${draft.eventId}`)
           .set('Authorization', header);
         expect(hidden.status).toBe(404);
       }
-      // A route that needs a caller still refuses the same token.
       const mine = await request(app).get('/me/events').set('Authorization', `Bearer ${expired}`);
       expect(mine.status).toBe(401);
       expect(mine.body.type).toBe('urn:group2:problem:invalid-token');
