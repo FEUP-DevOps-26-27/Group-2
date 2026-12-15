@@ -29,7 +29,7 @@ One dashboard, same uid `event-service` and title (links in README and report ke
 | --- | --- | --- |
 | **Overview per service** (open) | Request rate by service · Error rate by service · p95 latency by service | `job=~"event-api\|event-worker\|promoter-api"`. Errors from `http_errors_total` (one source for "errors" everywhere). |
 | **Latency** (open) | Latency heatmap (event-api, from `http_request_duration_seconds_bucket`) · p95 of the 5 slowest routes (`topk(5, …)`, event-api) | The heatmap is the histogram itself. |
-| **Resilience** (open) | Circuit breaker state · Dependency calls by outcome, with fallbacks on the same panel | Breaker openings stat dropped: the state timeline already shows each opening. |
+| **Resilience** (open) | Circuit breaker state · Dependency calls by outcome, with fallbacks on the same panel | Breaker openings stat dropped: the state timeline already shows each opening. The state timeline used to show `-∞+` for every state (Grafana 13 ignored the value mappings under the `thresholds` colour mode); it now uses colour mode `fixed` with range mappings, so it reads closed / half-open / open. |
 | **Investigate** (open) | Errors and warnings (Loki) · Failed and slow requests (Tempo, one table: `status = error \|\| duration > 1s`) | "All logs" dropped. |
 | **Messaging** (collapsed) | Outbox pending · Outbox publish rate · Messages consumed | Unchanged. |
 | **Process** (collapsed) | Event loop lag · Resident memory | Legend by `job`, so each line names its service. |
