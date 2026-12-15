@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-15
 - **Branch:** `feat/dashboard-reorg`
-- **Status:** draft
+- **Status:** approved 2026-12-15
 
 ## 1. Intent
 
