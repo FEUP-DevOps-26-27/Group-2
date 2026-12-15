@@ -80,9 +80,41 @@ describe('identify and the caller guards', () => {
       expect(res.body.type).toBe('urn:group2:problem:invalid-token');
     };
 
-    it('rejects an expired token, even on a public route', async () => {
+    it('rejects an expired token on a route that needs a caller', async () => {
       const token = await tokenFor('u1', ['promoter'], { expiresIn: '-1m' });
-      expectInvalid(await request(publicApp).get('/open').set('Authorization', `Bearer ${token}`));
+      for (const path of ['/user', '/promoters', '/anyone']) {
+        expectInvalid(await request(publicApp).get(path).set('Authorization', `Bearer ${token}`));
+      }
+    });
+
+    it('serves a public route as anonymous with an expired, foreign or garbage token', async () => {
+      const expired = await tokenFor('u1', ['promoter'], { expiresIn: '-1m' });
+      const other = await createTestIssuer({ issuer: 'https://users.test' });
+      const foreign = await other.sign({ sub: 'u1', roles: ['promoter'] });
+      for (const header of [
+        `Bearer ${expired}`,
+        `Bearer ${foreign}`,
+        'Bearer nonsense',
+        'Basic dTE6cHc=',
+        'Bearer',
+      ]) {
+        const res = await request(publicApp).get('/open').set('Authorization', header);
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ roles: [] });
+        expect(res.headers[WWW_AUTHENTICATE]).toBeUndefined();
+      }
+    });
+
+    it('internal: a bad token is refused even with a service name', async () => {
+      const token = await tokenFor('u1', ['promoter'], { expiresIn: '-1m' });
+      for (const path of ['/anyone', '/reviews-only']) {
+        expectInvalid(
+          await request(internalApp)
+            .get(path)
+            .set('Authorization', `Bearer ${token}`)
+            .set('X-Service-Name', 'reviews'),
+        );
+      }
     });
 
     it('rejects a token signed by someone else', async () => {
@@ -249,19 +281,32 @@ describe('identify and the caller guards', () => {
     });
   });
 
-  it('503 when the signing keys cannot be fetched: the dependency is down, not the token', async () => {
+  describe('when the signing keys cannot be fetched', () => {
     const app = createApp({
       logger,
       routes,
       documentedRoutes: routes.map((r) => r.definition),
       verifier: { verify: () => Promise.reject(new InvalidTokenError('keys-unavailable')) },
     });
-    const res = await request(app)
-      .get('/user')
-      .set(await asUser('u1'));
-    expect(res.status).toBe(503);
-    expect(res.body.type).toBe('urn:group2:problem:token-keys-unavailable');
-    expect(res.headers[WWW_AUTHENTICATE]).toBeUndefined();
+
+    it('503 on a route that needs a caller: the dependency is down, not the token', async () => {
+      for (const path of ['/user', '/promoters', '/anyone']) {
+        const res = await request(app)
+          .get(path)
+          .set(await asUser('u1'));
+        expect(res.status).toBe(503);
+        expect(res.body.type).toBe('urn:group2:problem:token-keys-unavailable');
+        expect(res.headers[WWW_AUTHENTICATE]).toBeUndefined();
+      }
+    });
+
+    it('a public route is still served, as anonymous (#87)', async () => {
+      const res = await request(app)
+        .get('/open')
+        .set(await asUser('u1', ['promoter']));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ roles: [] });
+    });
   });
 
   it('an unexpected verifier failure is a 500, not a 401', async () => {
@@ -277,12 +322,11 @@ describe('identify and the caller guards', () => {
     expect(res.status).toBe(500);
   });
 
-  it('without a verifier every token is refused', async () => {
-    const app = createApp({ logger });
-    const res = await request(app)
-      .get('/health/live')
-      .set(await asUser('u1'));
-    expect(res.status).toBe(401);
+  it('without a verifier every token is refused on a route that needs a caller', async () => {
+    const app = createApp({ logger, routes, documentedRoutes: routes.map((r) => r.definition) });
+    const headers = await asUser('u1', ['promoter']);
+    expect((await request(app).get('/user').set(headers)).status).toBe(401);
+    expect((await request(app).get('/health/live').set(headers)).status).toBe(200);
   });
 });
 
@@ -318,6 +362,7 @@ describe('identify and the request context', () => {
   it('keeps nothing without a token or with an invalid one', async () => {
     expect((await request(app).get('/context')).body).toEqual({ authorization: null });
     const res = await request(app).get('/context').set('Authorization', 'Bearer garbage');
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ authorization: null });
   });
 });
