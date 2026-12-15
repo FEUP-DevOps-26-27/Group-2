@@ -99,7 +99,7 @@ RabbitMQ UI at http://localhost:15672 (`dcn_admin` / `local-dev-password`): the 
 
 ```sh
 scripts/demo.sh breaker    # Places stopped: 503, breaker opens; Places back, still 503; after 10 s -> 200
-scripts/demo.sh timeout    # Places paused (never answers): our client gives up at 3 s -> 503 in ~3 s
+scripts/demo.sh timeout    # Places paused (never answers): our client gives up at 2 s -> 503 in ~2 s
 scripts/demo.sh fallback   # Places stopped, the owner still reads the event -> 200 with the stored place copy
 ```
 
@@ -113,7 +113,7 @@ Prometheus targets at http://localhost:9091/targets (event-api, event-worker, pr
 request and error counters and the latency histogram). Grafana at http://localhost:3000, dashboard "Event
 service": rate, errors and p95 per service in the first row, then the latency histogram. Click a point of the error
 or latency graphs to open the matching logs or traces. Run `scripts/demo.sh timeout`, then in _Errors and
-warnings_ click the 503's `TraceID`: the 3 s span is the call to Places.
+warnings_ click the 503's `TraceID`: the 2 s span is the call to Places.
 
 **7. CI, secrets, project management ([details](docs/demo.md#7-ci-the-secret-scan-issues-and-pull-requests))**
 

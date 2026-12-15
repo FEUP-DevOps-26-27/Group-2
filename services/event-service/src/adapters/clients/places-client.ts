@@ -32,7 +32,8 @@ type WireVenue = z.infer<typeof venueSchema>;
 
 /** Anti-corruption layer for Places (Group 5). */
 export class HttpPlacesClient implements PlacesClient {
-  static readonly TIMEOUT_MS = 3_000;
+  // Under the 3 s upstream timeout of Group 4's Gateway: the caller must get our 503, not the Gateway's 504.
+  static readonly TIMEOUT_MS = 2_000;
   private static readonly DEPENDENCY = 'places';
   private static readonly DEFAULT_CODE = 'booking-refused';
   private static readonly DAY_MS = 86_400_000;

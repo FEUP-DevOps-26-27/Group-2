@@ -175,7 +175,7 @@
         "x": 0,
         "y": 10
       },
-      "description": "The http_request_duration_seconds histogram of event-api: each column is a time slice, each cell a bucket, darker = more requests. Requests stuck on a slow dependency show up as a band near the 3 s client timeout. Click a point for links to the matching logs and traces in Explore (time range of the dashboard). Only the event service (event-api, event-worker) sends logs and traces, so the links show its data.",
+      "description": "The http_request_duration_seconds histogram of event-api: each column is a time slice, each cell a bucket, darker = more requests. Requests stuck on a slow dependency show up as a band near the client timeout (2 s for Places). Click a point for links to the matching logs and traces in Explore (time range of the dashboard). Only the event service (event-api, event-worker) sends logs and traces, so the links show its data.",
       "interval": "15s",
       "targets": [
         {

@@ -579,8 +579,8 @@ so a dependency that is down does not take our API out of rotation.
 \toprule
 Setting & Value & Why \\
 \midrule
-Timeout, Places & 3\,s & The search and the booking are the heaviest calls; 3\,s is well above a normal answer
-and still acceptable for a user waiting. \\
+Timeout, Places & 2\,s & Must stay under the 3\,s upstream timeout of Group~4's Gateway: with 3\,s the Gateway
+gave up first and the caller got its 504 instead of our 503. 2\,s is still far above a normal answer. \\
 Timeout, promoter service, Tickets, Reviews & 2\,s & Simple reads by id. \\
 Error threshold & 50\,\% & Opens only when most calls fail, not on an occasional error. \\
 Volume threshold & 5 calls & No decision on too few calls in the window. \\
@@ -600,8 +600,9 @@ do the same outside the code but is out of scope for a Compose deployment (ADR~0
 \repo{services/event-service/test/integration/http/places-booking-flow.test.ts} run the real client against the
 mocks with fault injection: Places failing gives 503 and nothing is saved; Places slow gives 503 after the timeout; after repeated failures the breaker opens and calls
 fail in milliseconds, even after Places recovers, until the reset timeout. A manual run with
-\repo{services/event-service/scripts/smoke-booking.sh} gave: 503 after 3.03\,s with Places slow; about 15\,ms
-per call with the breaker open; 200 again about 11\,s after Places recovered.
+\repo{services/event-service/scripts/smoke-booking.sh} gave about 15\,ms per call with the breaker open and 200 again
+about 11\,s after Places recovered. On the integrated system, \code{scripts/demo.sh timeout} gave 503 after 2.2\,s
+with Places paused (2026-12-15).
 
 \paragraph{Demo.} On the integrated system, against Group~5's real Places (\repo{scripts/demo.sh},
 subcommands \code{breaker} and \code{timeout}):
@@ -611,7 +612,7 @@ subcommands \code{breaker} and \code{timeout}):
   \item Repeat to open the breaker (Grafana panel \emph{Circuit breaker state}); with Places running again,
         calls still fail at once until the reset timeout, then the breaker closes: 200.
   \item Pause the Places container (\code{docker compose pause g5-places}): it accepts the connection and
-        never answers; our client gives up after 3\,s: 503.
+        never answers; our client gives up after 2\,s: 503.
 \end{enumerate}
 
 % ===========================================================================
@@ -727,9 +728,9 @@ chose Tempo over Jaeger because it lives in the same Grafana as the metrics and 
 (ADR~0009). Tracing is off unless \code{OTEL_EXPORTER_OTLP_ENDPOINT} is set.
 
 \paragraph{Demo.} Set Places to \code{slow} in the mocks and call \code{GET /events/{id}/places}: the client
-answers 503 after the 3\,s timeout. On the dashboard, the request appears in the \emph{Slow requests} traces
-panel (and the 503 in \emph{Requests that failed} and in the error logs). Opening the trace shows where the time
-went: the span of the call to Places took 3\,s and ended in the timeout, while the database query took a few
+answers 503 after the 2\,s timeout. On the dashboard, the request appears in the \emph{Failed or slow requests}
+traces panel (and the 503 in the error logs). Opening the trace shows where the time
+went: the span of the call to Places took 2\,s and ended in the timeout, while the database query took a few
 milliseconds. From any error log line, the \code{TraceID} link opens the same trace. Run end to end on the full
 Compose stack on 2026-12-11.
 
