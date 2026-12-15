@@ -357,13 +357,16 @@ Event $\rightarrow$ Reviews & \code{GET /api/v1/ratings/events/{id}}, \code{GET 
 Reviews $\rightarrow$ Event & \code{GET /events/review-eligibility} & Reviews decides before accepting a
 review. \\
 Tickets $\rightarrow$ Promoter & \code{GET /promoters/{id}/tax-id} & Needed to issue an invoice. \\
+Tickets $\rightarrow$ Event & \code{GET /events/{id}} & Event details when selling; Tickets falls back to its
+own copy. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Calls between services go directly, not through the Gateway, to the callee's internal listener (on the
-private network) with \code{X-Service-Name}: we send \code{events} to Places, and Tickets and Reviews reach our
-internal listener the same way (Section~\ref{sec:security}). Every outbound call has a timeout and a circuit breaker
+Most calls between services go directly, not through the Gateway, to the callee's internal listener (on the
+private network) with \code{X-Service-Name}: we send \code{events} to Places, and Reviews reaches our internal
+listener the same way. The call to Tickets is the exception: at Group~3's request it goes through Group~4's
+Gateway with the promoter's own token, because Tickets answers it per user (Section~\ref{sec:security}). Every outbound call has a timeout and a circuit breaker
 (Section~\ref{sec:timeout-breaker}).
 
 \begin{table}[!htb]
@@ -374,10 +377,11 @@ internal listener the same way (Section~\ref{sec:security}). Every outbound call
 Message and routing key & Exchange & Producer & Consumers \\
 \midrule
 \code{EventPublished} & \code{events} & Event & Tickets (creates ticket offers) \\
+\code{EventUpdated} & \code{events} & Event & Tickets (updates its copy: title, \code{maxTickets}) \\
 \code{EventPostponed} & \code{events} & Event & Tickets (updates ticket dates) \\
 \code{EventPlaceChanged} & \code{events} & Event & Tickets (informs buyers) \\
-\code{EventCancelled} & \code{events} & Event & Tickets (refunds), Places (releases the booking) \\
-\code{EventCompleted} & \code{events} & Event & Reviews (opens reviews) \\
+\code{EventCancelled} & \code{events} & Event & Tickets (refunds), Places (releases the booking), Reviews \\
+\code{EventCompleted} & \code{events} & Event & Reviews (opens reviews), Tickets \\
 \code{BookingCancelled} & \code{places} & Places & Event service, queue
 \code{g2.event-service.booking-cancelled} \\
 \bottomrule
@@ -394,7 +398,10 @@ message is handled once by the service. Messages that cannot be handled go throu
 \code{g2.event-service.booking-cancelled.dlq} (ADR~0008). The exchanges belong to Group~4's broker and are only
 checked, never declared, by us; our queues and bindings are declared in
 \repo{services/event-service/src/adapters/messaging/topology.ts}.
-\todo{Name the queue each other group uses for our messages, once they confirm.}
+The other groups' consumers of our messages, read from their code on 2026-12-15, follow the same rule:
+Tickets has one queue per type, \code{g3.ticketing.<Type>} (for example \code{g3.ticketing.EventPublished});
+Reviews has one queue, \code{g1.events}, bound to \code{EventCompleted} and \code{EventCancelled}; Places has
+\code{g5.event-cancelled}, bound to \code{EventCancelled}.
 
 % ===========================================================================
 \subsection{Security design}\label{sec:security}
@@ -422,7 +429,28 @@ runs two listeners:
   \item the \textbf{internal} one (port 3003), on the private network only and never published, also accepts
         \code{X-Service-Name} from an allowed list.
 \end{itemize}
-Service-only routes such as \code{getReviewEligibility} exist only on the internal listener.
+Service-only routes such as \code{getReviewEligibility} exist only on the internal listener. Public reads
+need neither: Tickets reads \code{GET /events/{id}} through the Gateway without a token, which Group~4 opened
+for \code{GET /events/*}.
+
+\paragraph{Calling other services.} Whether a call carries the user's token depends on the operation, not on
+the service. The question is whether the callee's decision depends on \emph{who the user is}:
+\begin{itemize}
+  \item \textbf{The resource belongs to the user}: we forward the promoter's token (delegation). This is only
+        \code{updateEvent}'s check of the tickets sold (\code{GET /ticketing/events/{id}/sales}). Group~3
+        shows an event's sales only to the promoter who owns it, and between servers \code{X-Service-Name}
+        proves nothing. The call goes through the Gateway with the \code{Authorization} header we verified on
+        the incoming request.
+  \item \textbf{The service acts for itself}: \code{X-Service-Name} on the callee's internal listener (Places,
+        Promoter). Bookings, their compensation and the place-copy refresh are the system's decisions, and the
+        worker and the \code{BookingCancelled} consumer run with no user request, so there is no token to
+        forward.
+  \item \textbf{Public data}: no credential is needed (ratings and reviews from Group~1).
+\end{itemize}
+The switch is \code{forwardAuthorization} on the HTTP client (\repo{services/event-service/src/main/api.ts}),
+on for the Tickets client only, so Places, Promoter and Reviews never receive a user's token. It is per
+client and not per call because the Tickets client has a single operation, always called from an HTTP
+request. A call to Tickets from the worker would have no token and would need a service credential instead.
 
 \paragraph{Roles.} The roles are Group~4's: \code{client} (every new user), \code{promoter},
 \code{venue-manager} and \code{admin} (granted by an admin). Each route declares its rule in \code{defineRoute}
@@ -471,6 +499,12 @@ issue the tokens (\code{POST /users/token}); with Group~4, they come from \code{
   \item \textbf{mTLS} between services, or an \textbf{IP allowlist} of the Gateway. mTLS needs certificates for
         every group and environment. An allowlist does not work because AWS API Gateway's egress addresses are
         shared and change, and it says nothing about the user.
+  \item \textbf{Token exchange (OAuth~2.0, RFC~8693) instead of forwarding the user's token to Tickets.} We
+        would trade the promoter's token at the Users service for a short-lived one with audience
+        \code{tickets}, scope \code{sales:read} and an \code{act} claim naming \code{events}, so a token
+        leaked by Tickets could not be replayed elsewhere. Calls the service makes for itself would use
+        \emph{client credentials}. Not possible here: Group~4's Users service issues one audience
+        (\code{dcn-event-platform}) and offers neither grant.
   \item \textbf{Rate limiting and \code{helmet} in each service.} Rate limiting is the Gateway's job.
         \code{helmet}'s headers protect browser pages and add little to a JSON API.
 \end{itemize}
@@ -493,6 +527,9 @@ A user without the right role calls a promoter operation. & Role rule per route:
 Someone on the internet sends \code{X-Service-Name: tickets} to read a tax ID. & \code{X-Service-Name} is
 accepted only on the internal listener, which is never published; service-only routes do not exist on the
 public one. \\
+Tickets, which receives the promoter's forwarded token, replays it against another service. & Accepted
+risk, limited by the token lifetime: every service accepts the same audience. The token is forwarded only to
+Tickets and only after we verified it; token exchange would remove the risk (alternatives above). \\
 A role is revoked while a token is still valid. & Accepted risk: at most the token lifetime (1\,h, set by
 Group~4). \\
 Databases or the broker reached from outside. & In production only Caddy publishes ports (80 and 443, HTTPS
@@ -571,7 +608,7 @@ per call with the breaker open; 200 again about 11\,s after Places recovered.
 subcommands \code{breaker} and \code{timeout}):
 \begin{enumerate}
   \item Stop the Places container (\code{docker compose stop g5-places}) and call
-        \code{GET /events/\{id\}/places}: 503 \code{dependency-unavailable}.
+        \code{GET /events/{id}/places}: 503 \code{dependency-unavailable}.
   \item Repeat to open the breaker (Grafana panel \emph{Circuit breaker state}); with Places running again,
         calls still fail at once until the reset timeout, then the breaker closes: 200.
   \item Pause the Places container (\code{docker compose pause g5-places}): it accepts the connection and
